@@ -18,6 +18,7 @@ use App\Http\Controllers\InstagramAutomationController;
 use App\Http\Controllers\InstagramCommentSettingController;
 use App\Http\Controllers\InstagramDmSettingController;
 use App\Http\Controllers\InstagramQuickReplyMenuController;
+use App\Http\Controllers\InstagramTokenController;
 use App\Http\Controllers\TemplateController;
 use App\Http\Controllers\TicketController;
 use App\Http\Controllers\UserController;
@@ -233,6 +234,24 @@ Route::middleware(['auth:sanctum'])->group(function (): void {
     Route::prefix('instagram/dm-settings')->name('api.instagram.dm-settings.')->group(function (): void {
         Route::get('/', [InstagramDmSettingController::class, 'show'])->name('show');
         Route::patch('/', [InstagramDmSettingController::class, 'update'])->name('update');
+    });
+
+    /*
+    |-------------------------------------------------------------------------
+    | Token de Instagram: estado, verificación y recambio
+    |
+    | El token vence a los 60 días; el cron lo renueva solo (ver
+    | InstagramTokenService). Esto es para VER si está sano y, si ya venció,
+    | pegar uno nuevo sin entrar al servidor. Cambiarlo es cosa de admins: con
+    | ese token se escribe a los clientes en nombre del negocio.
+    |-------------------------------------------------------------------------
+    */
+    Route::prefix('instagram/token')->name('api.instagram.token.')->group(function (): void {
+        Route::get('/', [InstagramTokenController::class, 'show'])->name('show');
+        Route::post('/verify', [InstagramTokenController::class, 'verify'])->name('verify');
+        Route::post('/', [InstagramTokenController::class, 'store'])
+            ->middleware('role:superadmin,administrador')
+            ->name('store');
     });
 
     /*

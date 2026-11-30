@@ -98,6 +98,27 @@ class MetaAccountStatusService
             ];
         }
 
+        // Instagram tiene un token que vence a los 60 días: "las variables
+        // están puestas" no basta para decir Conectado. El 2026-11-02 se venció
+        // y esta vista siguió diciendo "Conectado" durante cuatro semanas de
+        // envíos fallidos.
+        if ($canal === MetaAccount::CHANNEL_INSTAGRAM && $envListo) {
+            $token = app(InstagramTokenService::class)->estado();
+
+            return $base + [
+                'status'           => $token['healthy'] ? MetaAccount::STATUS_CONNECTED : MetaAccount::STATUS_ERROR,
+                'connected'        => $token['healthy'],
+                'display_name'     => $token['account_username'] !== null ? '@' . $token['account_username'] : null,
+                'external_id'      => $this->idDelEnv($canal),
+                'expires_soon'     => $token['status'] === 'expiring',
+                'token_expires_at' => $token['expires_at'],
+                'error_message'    => $token['error'],
+                'verified_at'      => $token['checked_at'],
+                'connected_by'     => null,
+                'source'           => 'env',
+            ];
+        }
+
         // Sin fila: el .env decide. Este es el estado real del proyecto hoy.
         return $base + [
             'status'           => $envListo ? MetaAccount::STATUS_CONNECTED : MetaAccount::STATUS_DISCONNECTED,

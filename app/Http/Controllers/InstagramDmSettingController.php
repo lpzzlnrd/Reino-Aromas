@@ -116,20 +116,23 @@ class InstagramDmSettingController extends Controller
     {
         $hoy = now()->startOfDay();
 
+        // Enviados y fallidos miran el mensaje real, no solo la fila: las
+        // respuestas por la cola se registran 'sent' al encolarse aunque
+        // después fallen. Ver InstagramDmReply::scopeEnviadosDeVerdad().
         return [
             'sent_today' => InstagramDmReply::query()
-                ->where('status', InstagramDmReply::STATUS_SENT)
+                ->enviadosDeVerdad()
                 ->where('created_at', '>=', $hoy)
                 ->count(),
             'sent_total' => InstagramDmReply::query()
-                ->where('status', InstagramDmReply::STATUS_SENT)
+                ->enviadosDeVerdad()
                 ->count(),
             'skipped_today' => InstagramDmReply::query()
                 ->where('status', InstagramDmReply::STATUS_SKIPPED)
                 ->where('created_at', '>=', $hoy)
                 ->count(),
             'failed_today' => InstagramDmReply::query()
-                ->where('status', InstagramDmReply::STATUS_FAILED)
+                ->fallidosDeVerdad()
                 ->where('created_at', '>=', $hoy)
                 ->count(),
         ];
@@ -147,6 +150,7 @@ class InstagramDmSettingController extends Controller
     private function ultimos(): array
     {
         return InstagramDmReply::query()
+            ->with('message:id,status,failed_reason')
             ->latest('created_at')
             ->limit(20)
             ->get()
@@ -154,8 +158,8 @@ class InstagramDmSettingController extends Controller
                 'id'         => $r->id,
                 'username'   => $r->sender_username,
                 'message'    => $r->incoming_text,
-                'status'     => $r->status,
-                'reason'     => $r->skip_reason,
+                'status'     => $r->estadoReal(),
+                'reason'     => $r->motivoReal(),
                 'created_at' => $r->created_at?->toIso8601String(),
             ])
             ->all();

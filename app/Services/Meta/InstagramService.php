@@ -379,6 +379,8 @@ class InstagramService
         }
 
         if ($response->failed()) {
+            $this->vigilarToken($response->json('error', []));
+
             // El caso normal: "User consent is required to access user profile"
             // cuando el usuario comento pero nunca escribio. No es un fallo
             // nuestro, asi que se registra como info y no como error.
@@ -442,6 +444,7 @@ class InstagramService
 
         if ($response->failed()) {
             $error = $response->json('error', []);
+            $this->vigilarToken($error);
             Log::error('[Instagram] Error al enviar mensaje', [
                 'recipient' => $recipientIgsid,
                 'error'     => $error,
@@ -573,6 +576,7 @@ class InstagramService
 
         if ($response->failed()) {
             $error = $response->json('error', []);
+            $this->vigilarToken($error);
             Log::error('[Instagram] Error al enviar el menú de opciones', [
                 'recipient'  => $recipientIgsid,
                 'comment_id' => $commentId,
@@ -642,6 +646,7 @@ class InstagramService
 
         if ($response->failed()) {
             $error = $response->json('error', []);
+            $this->vigilarToken($error);
             Log::error('[Instagram] Error al enviar el DM de bienvenida por comentario', [
                 'comment_id' => $commentId,
                 'error'      => $error,
@@ -691,6 +696,7 @@ class InstagramService
 
         if ($response->failed()) {
             $error = $response->json('error', []);
+            $this->vigilarToken($error);
             Log::error('[Instagram] Error al responder el comentario en publico', [
                 'comment_id' => $commentId,
                 'error'      => $error,
@@ -703,6 +709,19 @@ class InstagramService
             'success'  => true,
             'reply_id' => $response->json('id'),
         ];
+    }
+
+    /**
+     * Si Meta rechazó el token, que se note en el CRM al primer envío fallido.
+     *
+     * Sin esto el apagón del 2026-11-02 pasó cuatro semanas desapercibido: cada
+     * envío fallaba en silencio y la vista de Cuentas seguía diciendo
+     * "Conectado". Se resuelve con app() y no por constructor para no cambiar
+     * la firma de un servicio que se construye en muchos sitios.
+     */
+    private function vigilarToken(mixed $error): void
+    {
+        app(InstagramTokenService::class)->anotarRechazo($error);
     }
 
     /**
