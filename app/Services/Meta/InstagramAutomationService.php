@@ -158,12 +158,47 @@ class InstagramAutomationService
             return ['success' => false, 'error' => 'Falta META_INSTAGRAM_ACCESS_TOKEN.'];
         }
 
+        // Un campo por consulta, como lo muestra la doc de Instagram
+        // (fields=ice_breakers, y aparte fields=persistent_menu). Pedidos juntos,
+        // Meta devolvía solo el menú y la vista decía "no hay ice breakers".
+        $iceBreakers = $this->consultarCampo($token, 'ice_breakers');
+
+        if (! $iceBreakers['success']) {
+            return $iceBreakers;
+        }
+
+        $menu = $this->consultarCampo($token, 'persistent_menu');
+
+        if (! $menu['success']) {
+            return $menu;
+        }
+
+        return [
+            'success'         => true,
+            'ice_breakers'    => $iceBreakers['ice_breakers'],
+            'persistent_menu' => $menu['persistent_menu'],
+        ];
+    }
+
+    /**
+     * Lee un campo del perfil de mensajería y lo devuelve normalizado.
+     *
+     * Meta no es consistente con la forma: puede mandar el campo envuelto
+     * ({ice_breakers: [...]}) o cada idioma como un elemento suelto
+     * ({call_to_actions, locale}), que es lo que muestra la doc para los ice
+     * breakers. Se aceptan las dos, y un elemento suelto se clasifica por sus
+     * botones: los de un ice breaker traen 'question'; los del menú, 'type'.
+     *
+     * @return array{success: bool, ice_breakers?: array<mixed>, persistent_menu?: array<mixed>, error?: mixed}
+     */
+    private function consultarCampo(string $token, string $campo): array
+    {
         try {
             $response = Http::timeout(20)
                 ->withToken($token)
                 ->get($this->credentials->urlGraphInstagram('me/messenger_profile'), [
                     'platform' => 'instagram',
-                    'fields'   => 'ice_breakers,persistent_menu',
+                    'fields'   => $campo,
                 ]);
         } catch (\Throwable $e) {
             return ['success' => false, 'error' => $e->getMessage()];
@@ -175,17 +210,6 @@ class InstagramAutomationService
             return ['success' => false, 'error' => $response->json('error.message')];
         }
 
-        // Meta devuelve los campos dentro de `data`, pero no siempre en UN
-        // elemento: puede mandar cada campo en el suyo. Leer solo data.0 hacía
-        // que la vista dijera "no hay ice breakers" con los ice breakers
-        // publicados y funcionando. Se juntan todos los elementos.
-        //
-        // Y los ice breakers vienen con OTRA forma: la doc de Instagram muestra
-        // cada idioma como un elemento suelto {call_to_actions, locale}, sin la
-        // envoltura {ice_breakers: [...]}. Buscar solo la clave 'ice_breakers'
-        // daba "vacío" con los ice breakers publicados. Se aceptan las dos
-        // formas, y un elemento suelto se clasifica por sus botones: los de un
-        // ice breaker traen 'question'; los del menú, 'type'.
         $iceBreakers = [];
         $menu        = [];
 
@@ -213,11 +237,7 @@ class InstagramAutomationService
             }
         }
 
-        return [
-            'success'         => true,
-            'ice_breakers'    => $iceBreakers,
-            'persistent_menu' => $menu,
-        ];
+        return ['success' => true, 'ice_breakers' => $iceBreakers, 'persistent_menu' => $menu];
     }
 
     /**

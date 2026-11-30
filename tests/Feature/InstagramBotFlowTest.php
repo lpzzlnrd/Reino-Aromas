@@ -362,6 +362,19 @@ class InstagramBotFlowTest extends TestCase
         $this->assertCount(1, $estado['persistent_menu']);
     }
 
+    /** Como lo muestra la doc: un campo por consulta. Pedidos juntos, Meta devolvía solo el menú. */
+    public function test_consulta_cada_campo_por_separado(): void
+    {
+        Http::fake(['graph.instagram.com/*' => Http::response(['data' => []], 200)]);
+
+        app(InstagramAutomationService::class)->estadoEnMeta();
+
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'fields=ice_breakers')
+            && ! str_contains($r->url(), 'persistent_menu'));
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'fields=persistent_menu')
+            && ! str_contains($r->url(), 'ice_breakers'));
+    }
+
     /**
      * La forma que muestra la doc de Instagram para los ice breakers: cada
      * idioma como elemento suelto {call_to_actions, locale}, sin la envoltura
