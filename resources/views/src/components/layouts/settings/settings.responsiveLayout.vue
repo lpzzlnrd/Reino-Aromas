@@ -1,6 +1,7 @@
 <script setup lang="ts">
     import { ref } from 'vue'
     import { useRoute, useRouter } from 'vue-router'
+    import { useInstagramToken } from '@/hooks/useInstagramToken'
 
     const router = useRouter()
     const route = useRoute()
@@ -21,6 +22,9 @@
     const goTo = (name: string) => {
         router.push({ name })
     }
+
+    // El punto rojo de Automatizar IG: el estado ya lo carga el layout principal.
+    const { caido: instagramCaido } = useInstagramToken()
 
     const open = ref(false)
     const close = () => (open.value = false)
@@ -45,6 +49,18 @@
                  principal. -->
             <button :class="buttonClass('Users')" @click="goTo('Users')">
                 Administradores
+            </button>
+
+            <!-- Plantillas y Automatizar IG viven bajo /settings pero no
+                 estaban en este menú: se llegaba a ellas solo desde el sidebar
+                 y, una vez adentro, este panel parecía de otra sección. -->
+            <p class="px-3 text-[10px] font-bold text-primary/40 uppercase tracking-widest mt-4 mb-2">Respuestas</p>
+            <button :class="buttonClass('Templates')" @click="goTo('Templates')">
+                Plantillas
+            </button>
+            <button :class="[buttonClass('Instagram Automations'), 'flex items-center gap-2']" @click="goTo('Instagram Automations')">
+                <span class="flex-1">Automatizar IG</span>
+                <span v-if="instagramCaido" class="w-2 h-2 rounded-full bg-red-500" aria-label="Necesita atención"></span>
             </button>
         </div>
     </div>

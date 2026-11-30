@@ -111,19 +111,22 @@
                 </div>
             </div>
 
-            <div class="bg-white/70 rounded-xl p-4 flex flex-col gap-3">
-                <p class="text-xs font-bold text-primary">Cómo volver a encenderlo (5 minutos):</p>
-                <ol class="text-xs text-primary/75 leading-relaxed list-decimal pl-4 flex flex-col gap-1">
+            <!-- Colores fijos (rojo) y no los del tema: la tarjeta es clara en
+                 los dos modos, y con text-primary el modo oscuro pintaba texto
+                 claro sobre fondo claro. -->
+            <div class="bg-red-100/70 rounded-xl p-4 flex flex-col gap-3">
+                <p class="text-xs font-bold text-red-900">Cómo volver a encenderlo (5 minutos):</p>
+                <ol class="text-xs text-red-900/85 leading-relaxed list-decimal pl-4 flex flex-col gap-1">
                     <li>
                         Entra a
                         <a href="https://developers.facebook.com/apps/" target="_blank" rel="noopener"
-                           class="text-secondary font-semibold underline">developers.facebook.com/apps</a>
+                           class="text-red-700 font-semibold underline">developers.facebook.com/apps</a>
                         y abre la app <strong>Reino Aromas-IG</strong>.
                     </li>
                     <li>
                         En el menú de la izquierda: <strong>Instagram</strong> →
                         <strong>Configuración de la API con inicio de sesión de Instagram</strong>
-                        <span class="text-primary/45">(en inglés: "API setup with Instagram login")</span>.
+                        <span class="text-red-900/60">(en inglés: "API setup with Instagram login")</span>.
                     </li>
                     <li>
                         En <strong>Generar tokens de acceso</strong>, toca <strong>Generar token</strong>
