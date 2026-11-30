@@ -11,6 +11,7 @@
     import QuickReplyMenus from './settings.instagramQuickReplyMenus.vue'
     import BotHealth from './settings.instagramBotHealth.vue'
     import WhatsappSettings from './settings.instagramWhatsapp.vue'
+    import FollowUp from './settings.instagramFollowUp.vue'
     import { useModal } from '@/composables/useModal'
     import {
         useInstagramAutomations,
@@ -576,8 +577,11 @@
 
             <!-- Respuesta a quien escribe un DM: el mismo «Instagram responde
                  solo» visto desde el buzón. -->
-            <div v-show="pestana === 'mensajes'" class="w-full flex flex-col items-center">
+            <div v-show="pestana === 'mensajes'" class="w-full flex flex-col items-center gap-8">
                 <DmAutoReply :plantillas="plantillas" />
+                <!-- El paso siguiente a la respuesta: el recordatorio a quien
+                     no contestó, antes de que cierre su ventana de 24 h. -->
+                <FollowUp />
             </div>
 
             <!-- Menús de opciones (Quick Replies). Los usan las dos pestañas de

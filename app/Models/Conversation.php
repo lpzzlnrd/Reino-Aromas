@@ -25,6 +25,7 @@ class Conversation extends Model
         'flow_sent_at'       => 'datetime',
         'awaiting_alert_level' => 'integer',
         'awaiting_alerted_at'  => 'datetime',
+        'followup_sent_at'     => 'datetime',
     ];
 
     /**

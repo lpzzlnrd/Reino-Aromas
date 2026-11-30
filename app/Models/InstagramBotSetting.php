@@ -27,7 +27,22 @@ class InstagramBotSetting extends Model
         'whatsapp_number',
         'whatsapp_intro',
         'whatsapp_text',
+        'followup_active',
+        'followup_hours',
+        'followup_text',
+        'followup_menu_id',
     ];
+
+    protected $casts = [
+        'followup_active' => 'boolean',
+        'followup_hours'  => 'integer',
+    ];
+
+    /** Las burbujas que acompañan al recordatorio (Fase 3). */
+    public function followupMenu(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(InstagramQuickReplyMenu::class, 'followup_menu_id');
+    }
 
     public static function actual(): self
     {

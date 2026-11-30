@@ -403,6 +403,68 @@ class WhatsAppService
     }
 
     /**
+     * Envía una plantilla APROBADA por Meta.
+     *
+     * Es lo único que WhatsApp acepta fuera de la ventana de 24 h. Antes el
+     * selector de plantillas del chat mandaba el texto como mensaje normal: el
+     * aviso de "ventana cerrada" le decía al agente que usara una plantilla, y
+     * Meta la rechazaba igual.
+     *
+     * Los parámetros van en orden: la plantilla de Meta tiene que usar {{1}},
+     * {{2}}... en el mismo orden en que aparecen las variables ({{nombre}},
+     * {{ciudad}}...) en la plantilla del CRM.
+     *
+     * @param  list<string> $parametros
+     * @return array{success: bool, message_id?: string|null, error?: mixed}
+     */
+    public function sendTemplate(string $recipientPhone, string $nombre, array $parametros = [], ?string $idioma = null): array
+    {
+        $phoneNumberId = $this->credentials->obtener('whatsapp_phone_number_id');
+        $accessToken   = $this->credentials->obtener('access_token');
+
+        $plantilla = [
+            'name'     => $nombre,
+            'language' => ['code' => $idioma ?? (string) config('services.meta.whatsapp_template_language', 'es')],
+        ];
+
+        if ($parametros !== []) {
+            $plantilla['components'] = [[
+                'type'       => 'body',
+                'parameters' => array_map(
+                    // Meta rechaza un parámetro vacío: se manda un guion.
+                    fn (string $valor): array => ['type' => 'text', 'text' => trim($valor) !== '' ? $valor : '-'],
+                    $parametros,
+                ),
+            ]];
+        }
+
+        $response = Http::withToken($accessToken)
+            ->post($this->credentials->urlGraph("{$phoneNumberId}/messages"), [
+                'messaging_product' => 'whatsapp',
+                'recipient_type'    => 'individual',
+                'to'                => $recipientPhone,
+                'type'              => 'template',
+                'template'          => $plantilla,
+            ]);
+
+        if ($response->failed()) {
+            $error = $response->json('error', []);
+            Log::error('[WhatsApp] Error al enviar la plantilla', [
+                'recipient' => $recipientPhone,
+                'plantilla' => $nombre,
+                'error'     => $error,
+            ]);
+
+            return ['success' => false, 'error' => $error];
+        }
+
+        return [
+            'success'    => true,
+            'message_id' => $response->json('messages.0.id'),
+        ];
+    }
+
+    /**
      * Dispara la sincronizacion de datos de la app de WhatsApp Business
      * (coexistencia).
      *
@@ -637,12 +699,66 @@ class WhatsAppService
             return '[archivo adjunto no sincronizado]';
         }
 
+        // Respuestas a botones, listas y Flows. Antes caían como texto con body
+        // null y el cierre de un Flow se veía en la bandeja como una burbuja
+        // vacía, sin saber qué eligió la persona.
+        if (($messageData['type'] ?? null) === 'interactive') {
+            return $this->textoDeInteractivo(is_array($messageData['interactive'] ?? null) ? $messageData['interactive'] : []);
+        }
+
+        // Tocar un botón de respuesta rápida de una PLANTILLA.
+        if (($messageData['type'] ?? null) === 'button') {
+            return $messageData['button']['text'] ?? null;
+        }
+
         if ($type === 'text') {
             return $messageData['text']['body'] ?? null;
         }
 
         // Caption en adjuntos (opcional)
         return $messageData[$type]['caption'] ?? null;
+    }
+
+    /**
+     * Lo que eligió o completó la persona en un mensaje interactivo.
+     *
+     * @param array<string, mixed> $interactivo
+     */
+    private function textoDeInteractivo(array $interactivo): ?string
+    {
+        return match ($interactivo['type'] ?? null) {
+            'button_reply' => $interactivo['button_reply']['title'] ?? null,
+            'list_reply'   => $interactivo['list_reply']['title'] ?? null,
+            'nfm_reply'    => $this->resumenDeFlow(is_array($interactivo['nfm_reply'] ?? null) ? $interactivo['nfm_reply'] : []),
+            default        => null,
+        };
+    }
+
+    /**
+     * "Completó el formulario: ciudad: valencia, interesado: si".
+     *
+     * El cierre de un Flow trae lo respondido en response_json. El flow_token
+     * es interno y no se muestra.
+     *
+     * @param array<string, mixed> $respuesta
+     */
+    private function resumenDeFlow(array $respuesta): string
+    {
+        $datos = json_decode((string) ($respuesta['response_json'] ?? ''), true);
+
+        $partes = [];
+
+        foreach (is_array($datos) ? $datos : [] as $clave => $valor) {
+            if ($clave === 'flow_token' || ! is_scalar($valor) || (string) $valor === '') {
+                continue;
+            }
+
+            $partes[] = str_replace('_', ' ', (string) $clave) . ': ' . (string) $valor;
+        }
+
+        return $partes === []
+            ? 'Completó el formulario'
+            : 'Completó el formulario: ' . implode(', ', $partes);
     }
 
     private function extractMediaUrl(array $messageData, string $type): ?string
