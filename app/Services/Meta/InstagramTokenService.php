@@ -343,7 +343,10 @@ class InstagramTokenService
                 ->where('direction', Message::DIRECTION_OUTBOUND)
                 ->where('channel', 'instagram')
                 ->where('status', Message::STATUS_FAILED)
-                ->where('updated_at', '>=', $desde)
+                // created_at y NO updated_at: messages no tiene esa columna
+                // (Message::UPDATED_AT = null). En SQLite el error no se ve —un
+                // "updated_at" que no existe se lee como texto— y en MySQL da 500.
+                ->where('created_at', '>=', $desde)
                 ->count()
                 + InstagramCommentReply::query()
                     ->where('status', InstagramCommentReply::STATUS_FAILED)
