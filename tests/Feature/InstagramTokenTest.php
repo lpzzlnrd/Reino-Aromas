@@ -364,6 +364,29 @@ class InstagramTokenTest extends TestCase
         $this->assertTrue($estado['failing']);
     }
 
+    /**
+     * Un mensaje que falló hace horas no cuenta en "la última hora". Fija la
+     * columna: messages no tiene updated_at, y en SQLite un "updated_at"
+     * inexistente se compara como texto y lo contaba igual (en MySQL daba 500).
+     */
+    public function test_los_fallos_viejos_no_cuentan_en_la_ultima_hora(): void
+    {
+        $contacto = \App\Models\Contact::create([
+            'channel' => 'instagram', 'channel_id' => 'x', 'display_name' => 'x',
+            'first_seen_at' => now(), 'last_seen_at' => now(),
+        ]);
+        $conversacion = $contacto->conversations()->create(['status' => 'open', 'within_24h_window' => true]);
+
+        $viejo = new \App\Models\Message([
+            'conversation_id' => $conversacion->id, 'direction' => 'outbound', 'channel' => 'instagram',
+            'type' => 'text', 'body' => 'x', 'status' => \App\Models\Message::STATUS_FAILED,
+        ]);
+        $viejo->created_at = now()->subHours(3);
+        $viejo->save();
+
+        $this->assertSame(0, $this->tokens()->estado()['failures']['last_hour']);
+    }
+
     public function test_un_fallo_suelto_no_enciende_el_aviso(): void
     {
         \App\Models\InstagramDmReply::create([
