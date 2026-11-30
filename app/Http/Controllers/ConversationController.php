@@ -235,6 +235,12 @@ class ConversationController extends MetaBaseController
             'state_label'     => Contact::stateLabel($ticket->state),
             'course_interest' => $ticket->course_interest,
             'notes'           => $ticket->notes,
+            // De dónde vino el cliente y cómo terminó: el agente lo ve en la
+            // ficha sin abrir el Tablero.
+            'source_label'    => $ticket->source !== null ? (Ticket::sourceLabels()[$ticket->source] ?? $ticket->source) : null,
+            'source_detail'   => $ticket->source_label,
+            'closed_outcome'  => $ticket->closed_outcome,
+            'lost_reason_label' => $ticket->lost_reason !== null ? (Ticket::lostReasons()[$ticket->lost_reason] ?? $ticket->lost_reason) : null,
             'assigned_user'   => $ticket->assignedUser ? [
                 'id'     => $ticket->assignedUser->id,
                 'name'   => $ticket->assignedUser->name,

@@ -48,6 +48,10 @@ class StoreInstagramAutomationRequest extends FormRequest
             // El menú adonde lleva el botón: sus burbujas acompañan a la
             // respuesta, o son la respuesta en el tipo 'menu'.
             'target_menu_id' => ['nullable', 'integer', 'exists:instagram_quick_reply_menus,id'],
+            // Lo que el botón registra en el caso al tocarlo: la sede (una de las
+            // 5, como tickets.city) y el curso.
+            'sets_city'   => ['nullable', Rule::in(['caracas', 'valencia', 'barquisimeto', 'maracay', 'margarita'])],
+            'sets_course' => ['nullable', 'string', 'max:120'],
             'response_text' => ['nullable', 'string', 'max:900'],
             'url'           => ['nullable', 'url', 'max:500'],
             'position'      => ['sometimes', 'integer', 'min:0', 'max:99'],

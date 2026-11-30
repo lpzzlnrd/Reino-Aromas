@@ -76,6 +76,8 @@ class Message extends Model
     {
         static::created(function (Message $message): void {
             MessageCreated::dispatch($message);
+
+            $message->marcarPrimeraRespuestaHumana();
         });
 
         static::updated(function (Message $message): void {
@@ -86,6 +88,36 @@ class Message extends Model
                 MessageStatusChanged::dispatch($message);
             }
         });
+    }
+
+    /**
+     * Anota en el caso cuándo le respondió una PERSONA por primera vez.
+     *
+     * Humano = un agente desde el CRM (sender_user_id) o desde la app de
+     * Instagram del teléfono (el eco que se guarda con origen app_instagram).
+     * El bot no cuenta: responde al instante y haría que la métrica dijera
+     * "0 minutos" siempre.
+     *
+     * Un UPDATE directo y no un save() del modelo: no hace falta disparar los
+     * eventos del ticket (no cambia el tablero), y es una sola consulta.
+     */
+    public function marcarPrimeraRespuestaHumana(): void
+    {
+        if ($this->direction !== self::DIRECTION_OUTBOUND) {
+            return;
+        }
+
+        $esHumana = $this->sender_user_id !== null
+            || (is_array($this->meta_payload) && ($this->meta_payload['origen'] ?? null) === 'app_instagram');
+
+        if (! $esHumana) {
+            return;
+        }
+
+        Ticket::query()
+            ->where('conversation_id', $this->conversation_id)
+            ->whereNull('first_response_at')
+            ->update(['first_response_at' => $this->created_at ?? now()]);
     }
 
     public function conversation(): BelongsTo

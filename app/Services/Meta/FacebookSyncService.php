@@ -87,7 +87,7 @@ class FacebookSyncService
             ->exists();
 
         if ($escribioHacePoco) {
-            app(TicketService::class)->ensureTicketExists($conversation);
+            app(TicketService::class)->ensureTicketExists($conversation, ['source' => 'messenger']);
         }
     }
 

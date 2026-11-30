@@ -185,6 +185,8 @@ class InstagramAutomationController extends Controller
             'response_text' => $boton->response_text,
             'target_menu_id'   => $boton->target_menu_id,
             'target_menu_name' => $boton->targetMenu?->name,
+            'sets_city'        => $boton->sets_city,
+            'sets_course'      => $boton->sets_course,
             'url'           => $boton->url,
             'position'      => $boton->position,
             'is_active'     => $boton->is_active,

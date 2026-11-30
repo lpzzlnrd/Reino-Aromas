@@ -328,6 +328,7 @@ Route::middleware(['auth:sanctum'])->group(function (): void {
     Route::get('/reports/summary', [ReportController::class, 'summary'])->name('api.reports.summary');
     Route::get('/reports/by-city', [ReportController::class, 'byCity'])->name('api.reports.by-city');
     Route::get('/reports/activity', [ReportController::class, 'activity'])->name('api.reports.activity');
+    Route::get('/reports/funnel', [ReportController::class, 'funnel'])->name('api.reports.funnel');
 
     /*
     |-------------------------------------------------------------------------

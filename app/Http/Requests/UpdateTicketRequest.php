@@ -34,6 +34,20 @@ class UpdateTicketRequest extends FormRequest
             'course_interest'  => ['sometimes', 'nullable', 'string', 'max:255'],
             'notes'            => ['sometimes', 'nullable', 'string', 'max:5000'],
             'assigned_user_id' => ['sometimes', 'nullable', 'integer', 'exists:users,id'],
+
+            // Cerrar exige decir cómo terminó, y un caso perdido, por qué: sin
+            // eso "Cerrado" mezclaba inscritos con perdidos y no había forma de
+            // saber qué arreglar.
+            'closed_outcome' => [
+                'nullable',
+                Rule::in([Ticket::OUTCOME_GANADO, Ticket::OUTCOME_PERDIDO]),
+                Rule::requiredIf(fn (): bool => $this->input('status') === Ticket::STATUS_CERRADO),
+            ],
+            'lost_reason' => [
+                'nullable',
+                Rule::in(array_keys(Ticket::lostReasons())),
+                Rule::requiredIf(fn (): bool => $this->input('closed_outcome') === Ticket::OUTCOME_PERDIDO),
+            ],
         ];
     }
 
@@ -61,6 +75,8 @@ class UpdateTicketRequest extends FormRequest
             'city.in'                => 'La ciudad no está entre las sedes disponibles.',
             'state.in'               => 'El estado no está entre los estados de Venezuela.',
             'assigned_user_id.exists' => 'El usuario asignado no existe.',
+            'closed_outcome.required' => 'Para cerrar el caso, indica si se inscribió o se perdió.',
+            'lost_reason.required'    => 'Indica por qué se perdió el caso.',
         ];
     }
 }

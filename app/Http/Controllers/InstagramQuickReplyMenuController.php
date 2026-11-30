@@ -123,6 +123,8 @@ class InstagramQuickReplyMenuController extends Controller
             'template_id'   => $datos['template_id'] ?? null,
             'response_text' => $datos['response_text'] ?? null,
             'target_menu_id' => $datos['target_menu_id'] ?? null,
+            'sets_city'     => $datos['sets_city'] ?? null,
+            'sets_course'   => $datos['sets_course'] ?? null,
             'position'      => $datos['position'] ?? ($menu->opciones()->max('position') + 1),
             'is_active'     => $datos['is_active'] ?? true,
         ]);
@@ -223,6 +225,8 @@ class InstagramQuickReplyMenuController extends Controller
             'response_text' => $opcion->response_text,
             'target_menu_id'   => $opcion->target_menu_id,
             'target_menu_name' => $opcion->targetMenu?->name,
+            'sets_city'        => $opcion->sets_city,
+            'sets_course'      => $opcion->sets_course,
             'position'      => $opcion->position,
             'is_active'     => $opcion->is_active,
             'hits'          => $opcion->hits,
