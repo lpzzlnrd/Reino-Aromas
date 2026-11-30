@@ -62,6 +62,11 @@
                 <span class="flex-1">Automatizar IG</span>
                 <span v-if="instagramCaido" class="w-2 h-2 rounded-full bg-red-500" aria-label="Necesita atención"></span>
             </button>
+
+            <p class="px-3 text-[10px] font-bold text-primary/40 uppercase tracking-widest mt-4 mb-2">Ayuda</p>
+            <button :class="buttonClass('Guide')" @click="goTo('Guide')">
+                Guía paso a paso
+            </button>
         </div>
     </div>
     <router-view class="flex-1 min-w-0" />

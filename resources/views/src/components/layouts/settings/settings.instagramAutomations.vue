@@ -301,6 +301,10 @@
                 <p class="text-sm text-primary/55 leading-relaxed">
                     Lo que Instagram responde solo, ordenado según lo que hace el cliente.
                 </p>
+                <router-link
+                    :to="{ name: 'Guide' }"
+                    class="text-xs font-semibold text-secondary underline self-center"
+                >¿Primera vez? Sigue la guía paso a paso →</router-link>
             </section>
 
             <!-- ¿El bot está funcionando? Primero que todo: si el token no

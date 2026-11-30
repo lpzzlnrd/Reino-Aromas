@@ -7,6 +7,7 @@ import MessagesHome             from "./components/layouts/messages/messages.hom
 import SettingsResponsiveLayout from "./components/layouts/settings/settings.responsiveLayout.vue";
 import SettingsAccounts         from "./components/layouts/settings/settings.accounts.vue";
 import SettingsIgAutomations    from "./components/layouts/settings/settings.instagramAutomations.vue";
+import SettingsGuide            from "./components/layouts/settings/settings.guide.vue";
 import TicketsBoard             from "./components/layouts/tickets/tickets.board.vue";
 import UsersHome                from "./components/layouts/users/users.home.vue";
 import TemplatesHome            from "./components/layouts/templates/templates.home.vue";
@@ -113,6 +114,14 @@ const router = createRouter({
                             name: "Instagram Automations",
                             component: SettingsIgAutomations,
                             meta: { title: "Automatizaciones IG" },
+                        },
+                        {
+                            // Paso a paso para que el negocio configure el bot
+                            // y las respuestas rápidas sin pedírselo al dev.
+                            path: "guide",
+                            name: "Guide",
+                            component: SettingsGuide,
+                            meta: { title: "Guía" },
                         },
                     ],
                 },
