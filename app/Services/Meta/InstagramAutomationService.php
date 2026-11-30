@@ -179,18 +179,44 @@ class InstagramAutomationService
         // elemento: puede mandar cada campo en el suyo. Leer solo data.0 hacía
         // que la vista dijera "no hay ice breakers" con los ice breakers
         // publicados y funcionando. Se juntan todos los elementos.
-        $data = [];
+        //
+        // Y los ice breakers vienen con OTRA forma: la doc de Instagram muestra
+        // cada idioma como un elemento suelto {call_to_actions, locale}, sin la
+        // envoltura {ice_breakers: [...]}. Buscar solo la clave 'ice_breakers'
+        // daba "vacío" con los ice breakers publicados. Se aceptan las dos
+        // formas, y un elemento suelto se clasifica por sus botones: los de un
+        // ice breaker traen 'question'; los del menú, 'type'.
+        $iceBreakers = [];
+        $menu        = [];
 
         foreach ((array) $response->json('data', []) as $elemento) {
-            if (is_array($elemento)) {
-                $data = array_merge($data, $elemento);
+            if (! is_array($elemento)) {
+                continue;
+            }
+
+            if (is_array($elemento['ice_breakers'] ?? null)) {
+                $iceBreakers = array_merge($iceBreakers, $elemento['ice_breakers']);
+            }
+
+            if (is_array($elemento['persistent_menu'] ?? null)) {
+                $menu = array_merge($menu, $elemento['persistent_menu']);
+            }
+
+            if (is_array($elemento['call_to_actions'] ?? null)) {
+                $primero = $elemento['call_to_actions'][0] ?? [];
+
+                if (is_array($primero) && array_key_exists('question', $primero)) {
+                    $iceBreakers[] = $elemento;
+                } else {
+                    $menu[] = $elemento;
+                }
             }
         }
 
         return [
             'success'         => true,
-            'ice_breakers'    => $data['ice_breakers'] ?? [],
-            'persistent_menu' => $data['persistent_menu'] ?? [],
+            'ice_breakers'    => $iceBreakers,
+            'persistent_menu' => $menu,
         ];
     }
 
