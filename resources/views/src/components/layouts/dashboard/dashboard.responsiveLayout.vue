@@ -11,7 +11,6 @@
     import Comments from '../../icons/icon.comments.vue'
     import Chart from '../../icons/icon.chart.vue'
     import Check from '../../icons/icon.check.vue'
-    import User from '../../icons/icon.user.vue'
     import Gear from '../../icons/icon.setting.vue'
     import Close from '../../icons/icon.close.vue'
     import Bars from '../../icons/icon.bars.vue'
@@ -152,8 +151,14 @@
                 </span>
             </button>
 
-            <!-- Navegación principal -->
-            <nav class="flex flex-col gap-0.5 flex-1 overflow-y-auto">
+            <!-- Navegación principal.
+
+                 Sin flex-1/overflow propio: con eso, en una pantalla de 770px
+                 de alto este bloque se encogía a un mini-scroll donde solo se
+                 veía "Dashboard" y Mensajería, Tablero, Clientes y Reportes
+                 quedaban escondidos. Ahora mide lo que mide y, si no cabe todo,
+                 scrollea el sidebar entero (el <aside> ya es overflow-y-auto). -->
+            <nav class="flex flex-col gap-0.5 shrink-0">
                 <p class="px-3 text-[10px] font-bold text-primary/40 uppercase tracking-widest mb-2">Principal</p>
                 <button class="nav-item" @click="goTo('Dashboard Home')"><Home /><span>Dashboard</span></button>
                 <button class="nav-item" @click="goTo('Messages Home')"><Message /><span>Mensajería</span></button>
@@ -174,7 +179,6 @@
                     <span v-if="instagramCaido" class="ml-auto w-2 h-2 rounded-full bg-red-500" aria-label="Necesita atención"></span>
                 </button>
                 <button class="nav-item" @click="goTo('Users')"><Users /><span>Administradores</span></button>
-                <button class="nav-item" @click="goTo('Accounts')"><User /><span>Mi Perfil</span></button>
                 <button class="nav-item" @click="goTo('Accounts')"><Gear /><span>Ajustes</span></button>
 
                 <!-- Usuario logueado -->

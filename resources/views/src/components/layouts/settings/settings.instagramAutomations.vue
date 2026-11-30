@@ -1,5 +1,6 @@
 <script setup lang="ts">
     import { computed, onMounted, ref } from 'vue'
+    import { useRoute, useRouter } from 'vue-router'
     import Header from '../header/header.vue'
     import Instagram from '../../icons/social/icon.instagram.vue'
     import Plus from '../../icons/icon.plus.vue'
@@ -73,6 +74,59 @@
         cargar()
         cargarPlantillas()
     })
+
+    /*
+     * Pestañas por lo que HACE el cliente, no por cómo se llama la función de
+     * Meta. Antes las cinco secciones iban apiladas en una sola página
+     * larguísima, y para tocar la respuesta al buzón había que pasar por los
+     * ice breakers, el menú, el DM por comentario y una lista de 20 intentos.
+     *
+     * La pestaña va en la URL (?tab=) para que un enlace o un refresh caigan
+     * en la misma, y "Cuando comentan" es la primera porque es la que más
+     * mensajes manda.
+     */
+    type Pestana = 'comentarios' | 'mensajes' | 'botones' | 'menus'
+
+    const PESTANAS: { id: Pestana; titulo: string; cuando: string }[] = [
+        {
+            id: 'comentarios',
+            titulo: 'Cuando comentan',
+            cuando: 'Alguien comenta un post: se le responde en público y le llega un mensaje privado.',
+        },
+        {
+            id: 'mensajes',
+            titulo: 'Cuando escriben',
+            cuando: 'Alguien escribe al privado: recibe una respuesta al instante, sin esperar a un agente.',
+        },
+        {
+            id: 'botones',
+            titulo: 'Botones del chat',
+            cuando: 'Preguntas que el cliente ve antes de escribir, y el menú fijo dentro del chat.',
+        },
+        {
+            id: 'menus',
+            titulo: 'Menús de opciones',
+            cuando: 'Mensajes con burbujas para tocar. Se usan en «Cuando comentan» y «Cuando escriben».',
+        },
+    ]
+
+    const route = useRoute()
+    const router = useRouter()
+
+    const pestana = computed<Pestana>({
+        get: () => {
+            const tab = route.query.tab
+            return PESTANAS.some((p) => p.id === tab) ? (tab as Pestana) : 'comentarios'
+        },
+        set: (valor) => {
+            router.replace({ query: { ...route.query, tab: valor } })
+        },
+    })
+
+    const pestanaActual = computed(() => PESTANAS.find((p) => p.id === pestana.value) ?? { cuando: '' })
+
+    /** Botones con algo pendiente: se marca la pestaña para que no pase desapercibido. */
+    const botonesPendientes = computed(() => !cargando.value && (pendingSync.value || roto.value))
 
     /** Solo las activas: una plantilla desactivada no responde nada. */
     const plantillasDisponibles = computed(() => plantillas.value.filter((t) => t.is_active))
@@ -223,14 +277,52 @@
             <section class="text-center flex flex-col gap-3 max-w-xl">
                 <h1 class="font-primary text-3xl text-primary">Automatizaciones de Instagram</h1>
                 <p class="text-sm text-primary/55 leading-relaxed">
-                    Botones que aparecen en el chat de Instagram y responden solos.
-                    Reemplazan los primeros mensajes que hoy escribe un agente a mano.
+                    Lo que Instagram responde solo, ordenado según lo que hace el cliente.
                 </p>
             </section>
 
             <!-- ¿El bot está funcionando? Primero que todo: si el token no
                  sirve, nada de lo de abajo se envía. -->
             <BotHealth />
+
+            <!-- Pestañas -->
+            <div class="w-full max-w-3xl flex flex-col gap-3">
+                <nav
+                    role="tablist"
+                    aria-label="Automatizaciones de Instagram"
+                    class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-primary/5 border border-primary/8"
+                >
+                    <button
+                        v-for="p in PESTANAS"
+                        :key="p.id"
+                        role="tab"
+                        :aria-selected="pestana === p.id"
+                        @click="pestana = p.id"
+                        class="relative px-3 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer"
+                        :class="pestana === p.id
+                            ? 'bg-surface text-primary shadow-sm'
+                            : 'text-primary/50 hover:text-primary hover:bg-primary/5'"
+                    >
+                        {{ p.titulo }}
+                        <span
+                            v-if="p.id === 'botones' && botonesPendientes"
+                            class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full"
+                            :class="roto ? 'bg-red-500' : 'bg-amber-400'"
+                            :aria-label="roto ? 'Hay botones sin respuesta' : 'Hay cambios sin publicar'"
+                        ></span>
+                    </button>
+                </nav>
+
+                <p class="text-xs text-primary/55 text-center leading-relaxed">
+                    {{ pestanaActual.cuando }}
+                </p>
+            </div>
+
+            <!-- Botones del chat (Ice Breakers + Persistent Menu). v-show y no
+                 v-if en las cuatro: cada sección carga sus datos al montarse, y
+                 así cambiar de pestaña no los vuelve a pedir ni pierde lo que
+                 se estaba escribiendo. -->
+            <div v-show="pestana === 'botones'" class="w-full flex flex-col items-center gap-8">
 
             <!-- Aviso: hay cambios sin enviar a Instagram -->
             <div
@@ -431,38 +523,26 @@
                 Instagram no actualiza el menú en tiempo real: quien ya tenga el chat
                 abierto verá los cambios al refrescar su bandeja.
             </p>
+            </div>
 
-            <div class="w-full max-w-3xl border-t border-primary/8" />
+            <!-- DM a quien comenta un post. A diferencia de los botones, esto
+                 NO se publica en Meta: el mensaje se manda al recibir el webhook
+                 del comentario. -->
+            <div v-show="pestana === 'comentarios'" class="w-full flex flex-col items-center">
+                <CommentDm :plantillas="plantillas" />
+            </div>
 
-            <!-- DM a quien comenta un post.
+            <!-- Respuesta a quien escribe un DM: el mismo «Instagram responde
+                 solo» visto desde el buzón. -->
+            <div v-show="pestana === 'mensajes'" class="w-full flex flex-col items-center">
+                <DmAutoReply :plantillas="plantillas" />
+            </div>
 
-                 Va en esta misma pantalla y no en una aparte: para el negocio es
-                 la misma idea ("Instagram responde solo") y separarlo obligaria a
-                 recordar en cual de dos pantallas esta cada automatizacion.
-
-                 A diferencia de los botones, esto NO se publica en Meta: el
-                 mensaje se manda al recibir el webhook del comentario. -->
-            <CommentDm :plantillas="plantillas" />
-
-            <div class="w-full max-w-3xl border-t border-primary/8" />
-
-            <!-- Respuesta a quien escribe un DM.
-
-                 Va justo despues del DM por comentario porque son la misma
-                 idea vista desde los dos lados: uno atiende al que comenta en
-                 publico, el otro al que escribe al buzon. Quien configura el
-                 primero casi siempre quiere el segundo. -->
-            <DmAutoReply :plantillas="plantillas" />
-
-            <div class="w-full max-w-3xl border-t border-primary/8" />
-
-            <!-- Menus de opciones (Quick Replies).
-
-                 Van DESPUES del DM por comentario a proposito: el caso de uso
-                 que los estrena es justamente ese ("alguien comenta, le llega
-                 un menu"), y el selector de menu de esa seccion se entiende
-                 mejor cuando ya se vio que existen. -->
-            <QuickReplyMenus :plantillas="plantillas" />
+            <!-- Menús de opciones (Quick Replies). Los usan las dos pestañas de
+                 arriba; se editan acá para no repetir el editor en cada una. -->
+            <div v-show="pestana === 'menus'" class="w-full flex flex-col items-center">
+                <QuickReplyMenus :plantillas="plantillas" />
+            </div>
         </div>
 
         <!-- Modal de alta / edición -->
