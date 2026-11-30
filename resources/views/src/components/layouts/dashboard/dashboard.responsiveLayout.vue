@@ -12,6 +12,7 @@
     import Chart from '../../icons/icon.chart.vue'
     import Check from '../../icons/icon.check.vue'
     import Gear from '../../icons/icon.setting.vue'
+    import InfoIcon from '../../icons/icon.info.vue'
     import Close from '../../icons/icon.close.vue'
     import Bars from '../../icons/icon.bars.vue'
     import { useModal } from '@/composables/useModal'
@@ -179,6 +180,7 @@
                     <span v-if="instagramCaido" class="ml-auto w-2 h-2 rounded-full bg-red-500" aria-label="Necesita atención"></span>
                 </button>
                 <button class="nav-item" @click="goTo('Users')"><Users /><span>Administradores</span></button>
+                <button class="nav-item" @click="goTo('Guide')"><InfoIcon /><span>Guía</span></button>
                 <button class="nav-item" @click="goTo('Accounts')"><Gear /><span>Ajustes</span></button>
 
                 <!-- Usuario logueado -->
@@ -224,6 +226,7 @@
                         <button @click="goTo('Reports')" class="flex items-center gap-3 text-primary/70 font-medium p-3 rounded-xl hover:bg-accent/20 hover:text-primary transition-colors"><Chart /><span>Reportes</span></button>
                         <button @click="goTo('Templates')" class="flex items-center gap-3 text-primary/70 font-medium p-3 rounded-xl hover:bg-accent/20 hover:text-primary transition-colors"><Comments /><span>Plantillas</span></button>
                         <button @click="goTo('Instagram Automations')" class="flex items-center gap-3 text-primary/70 font-medium p-3 rounded-xl hover:bg-accent/20 hover:text-primary transition-colors"><Comments /><span>Automatizar IG</span></button>
+                        <button @click="goTo('Guide')" class="flex items-center gap-3 text-primary/70 font-medium p-3 rounded-xl hover:bg-accent/20 hover:text-primary transition-colors"><InfoIcon /><span>Guía</span></button>
                     </nav>
                     <footer v-if="user" class="mt-auto border-t border-primary/10 pt-4 flex items-center gap-2 p-2">
                         <div class="w-8 h-8 rounded-full bg-gradient-to-br from-secondary to-accent-hover flex items-center justify-center text-white text-xs font-bold">
