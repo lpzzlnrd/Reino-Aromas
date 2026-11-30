@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
-use App\Models\Conversation;
 use App\Models\InstagramAutomation;
 use App\Models\InstagramBotSetting;
 use App\Models\InstagramQuickReplyMenu;
@@ -360,6 +359,26 @@ class InstagramBotFlowTest extends TestCase
 
         $this->assertTrue($estado['success']);
         $this->assertCount(1, $estado['ice_breakers']);
+        $this->assertCount(1, $estado['persistent_menu']);
+    }
+
+    /**
+     * La forma que muestra la doc de Instagram para los ice breakers: cada
+     * idioma como elemento suelto {call_to_actions, locale}, sin la envoltura
+     * {ice_breakers: [...]}. Con esa forma la vista decía "vacío" aunque
+     * estuvieran publicados.
+     */
+    public function test_entiende_los_ice_breakers_sin_envoltura(): void
+    {
+        Http::fake(['graph.instagram.com/*' => Http::response(['data' => [
+            ['persistent_menu' => [['locale' => 'default', 'call_to_actions' => [['type' => 'postback', 'title' => 'Precio', 'payload' => 'P']]]]],
+            ['locale' => 'default', 'call_to_actions' => [['question' => '¿Dónde?', 'payload' => 'DONDE']]],
+        ]], 200)]);
+
+        $estado = app(InstagramAutomationService::class)->estadoEnMeta();
+
+        $this->assertCount(1, $estado['ice_breakers']);
+        $this->assertSame('¿Dónde?', $estado['ice_breakers'][0]['call_to_actions'][0]['question']);
         $this->assertCount(1, $estado['persistent_menu']);
     }
 }
