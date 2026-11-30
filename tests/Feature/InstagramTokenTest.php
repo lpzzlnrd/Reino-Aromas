@@ -343,6 +343,37 @@ class InstagramTokenTest extends TestCase
         $this->assertNull(MetaToken::instagram());
     }
 
+    /**
+     * Con el token sano, cinco envíos fallidos en una hora encienden el aviso
+     * "el bot está fallando": el apagón de noviembre pasó cuatro semanas sin
+     * que nadie se enterara.
+     */
+    public function test_avisa_cuando_el_bot_falla_aunque_el_token_este_sano(): void
+    {
+        foreach (range(1, 5) as $i) {
+            \App\Models\InstagramDmReply::create([
+                'sender_igsid' => 'igsid-' . $i,
+                'status'       => \App\Models\InstagramDmReply::STATUS_FAILED,
+                'skip_reason'  => 'Meta rechazó el envío',
+            ]);
+        }
+
+        $estado = $this->tokens()->estado();
+
+        $this->assertSame(5, $estado['failures']['last_hour']);
+        $this->assertTrue($estado['failing']);
+    }
+
+    public function test_un_fallo_suelto_no_enciende_el_aviso(): void
+    {
+        \App\Models\InstagramDmReply::create([
+            'sender_igsid' => 'igsid-1',
+            'status'       => \App\Models\InstagramDmReply::STATUS_FAILED,
+        ]);
+
+        $this->assertFalse($this->tokens()->estado()['failing']);
+    }
+
     /** Cuentas decía "Conectado" con el token vencido. Ya no. */
     public function test_cuentas_muestra_instagram_con_error_si_el_token_no_sirve(): void
     {

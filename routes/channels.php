@@ -65,3 +65,9 @@ Broadcast::channel('inbox', function (User $user): bool {
 Broadcast::channel('tickets', function (User $user): bool {
     return (bool) $user->is_active;
 });
+
+// Avisos que tienen que llegar en cualquier pantalla (clientes sin respuesta):
+// canal propio para que salir de una vista no los apague.
+Broadcast::channel('alerts', function (User $user): bool {
+    return (bool) $user->is_active;
+});

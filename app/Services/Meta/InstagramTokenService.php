@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services\Meta;
 
+use App\Models\InstagramCommentReply;
+use App\Models\InstagramDmReply;
+use App\Models\Message;
 use App\Models\MetaToken;
+use DateTimeInterface;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
@@ -52,6 +56,12 @@ class InstagramTokenService
      * El comando corre cada 12 h; 36 deja margen para un fallo suelto.
      */
     public const HORAS_SIN_VERIFICAR = 36;
+
+    /**
+     * Envíos fallidos en una hora a partir de los que se avisa en el CRM. Uno
+     * suelto es normal (una ventana de 24 h cerrada); cinco seguidos, no.
+     */
+    public const FALLOS_PARA_AVISAR = 5;
 
     /** Código de Meta para token inválido, vencido o revocado (OAuthException). */
     public const CODIGO_TOKEN_INVALIDO = 190;
@@ -310,6 +320,46 @@ class InstagramTokenService
             'scheduler_ok'     => $fila?->checked_at !== null
                 ? $fila->checked_at->gt(now()->subHours(self::HORAS_SIN_VERIFICAR))
                 : null,
+            ...$this->fallos(),
+        ];
+    }
+
+    /**
+     * Cuántos envíos del bot fallaron: lo que enciende el aviso "el bot está
+     * fallando" aunque el token esté sano (un permiso perdido, Meta caído, un
+     * límite de envío).
+     *
+     * Se suman tres fuentes porque fallan por caminos distintos: los mensajes
+     * que pasan por la cola (texto, plantillas, respuestas de los agentes), los
+     * DM por comentario y los menús de la respuesta automática, que se mandan
+     * directo y no dejan mensaje cuando fallan.
+     *
+     * @return array{failures: array{last_hour: int, today: int}, failing: bool}
+     */
+    private function fallos(): array
+    {
+        $contar = function (DateTimeInterface $desde): int {
+            return Message::query()
+                ->where('direction', Message::DIRECTION_OUTBOUND)
+                ->where('channel', 'instagram')
+                ->where('status', Message::STATUS_FAILED)
+                ->where('updated_at', '>=', $desde)
+                ->count()
+                + InstagramCommentReply::query()
+                    ->where('status', InstagramCommentReply::STATUS_FAILED)
+                    ->where('created_at', '>=', $desde)
+                    ->count()
+                + InstagramDmReply::query()
+                    ->where('status', InstagramDmReply::STATUS_FAILED)
+                    ->where('created_at', '>=', $desde)
+                    ->count();
+        };
+
+        $ultimaHora = $contar(now()->subHour());
+
+        return [
+            'failures' => ['last_hour' => $ultimaHora, 'today' => $contar(now()->startOfDay())],
+            'failing'  => $ultimaHora >= self::FALLOS_PARA_AVISAR,
         ];
     }
 

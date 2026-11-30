@@ -7,6 +7,7 @@ namespace App\Services\Meta;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Message;
+use App\Services\TicketService;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\RequestException;
 use Illuminate\Support\Carbon;
@@ -58,6 +59,7 @@ class FacebookSyncService
             $syncedMessages += $this->persistMessages($messages, $conversation, $psid);
 
             $this->touchConversationLastMessage($conversation);
+            $this->asegurarCasoSiEsReciente($conversation);
             $syncedConversations++;
         }
 
@@ -65,6 +67,28 @@ class FacebookSyncService
             'synced_conversations' => $syncedConversations,
             'synced_messages' => $syncedMessages,
         ];
+    }
+
+    /**
+     * Abre el caso de un lead de Messenger que llegó por el sync.
+     *
+     * Antes ningún camino de Messenger creaba ticket: el chat se veía en la
+     * bandeja y nunca en el Tablero ni en los reportes. Solo si el cliente
+     * escribió en los últimos 7 días: el primer sync trae historia vieja, y un
+     * caso "Nuevo" por cada conversación de hace meses llenaría el Tablero de
+     * ruido. Se resuelve con app() para no cambiar el constructor, que los
+     * tests arman a mano con su propio cliente HTTP.
+     */
+    private function asegurarCasoSiEsReciente(Conversation $conversation): void
+    {
+        $escribioHacePoco = $conversation->messages()
+            ->where('direction', Message::DIRECTION_INBOUND)
+            ->where('created_at', '>=', now()->subDays(7))
+            ->exists();
+
+        if ($escribioHacePoco) {
+            app(TicketService::class)->ensureTicketExists($conversation);
+        }
     }
 
     /**
@@ -275,7 +299,8 @@ class FacebookSyncService
 
     private function touchConversationLastMessage(Conversation $conversation): void
     {
-        $last = $conversation->messages()->latest('created_at')->first();
+        // reorder(): messages() ya ordena ASCENDENTE; sin esto daba el más viejo.
+        $last = $conversation->messages()->reorder()->latest('created_at')->latest('id')->first();
         if ($last === null) {
             return;
         }

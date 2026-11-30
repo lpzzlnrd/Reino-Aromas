@@ -66,6 +66,21 @@ class ConversationController extends MetaBaseController
                     fn ($q) => $q->where('assigned_user_id', $request->user()->id),
                 ),
             )
+            // "Sin responder": el último mensaje de la conversación es del
+            // cliente. Es la lista de trabajo del agente: en prod había 935
+            // conversaciones así y ninguna forma de verlas juntas.
+            ->when(
+                $request->boolean('awaiting'),
+                fn ($query) => $query->where(
+                    Message::query()
+                        ->select('direction')
+                        ->whereColumn('messages.conversation_id', 'conversations.id')
+                        ->latest('created_at')
+                        ->latest('id')
+                        ->limit(1),
+                    Message::DIRECTION_INBOUND,
+                ),
+            )
             ->when($request->filled('search'), function ($query) use ($request) {
                 $search = (string) $request->query('search');
 
@@ -79,7 +94,11 @@ class ConversationController extends MetaBaseController
                 'contact',
                 // Solo el último mensaje: cargar la historia completa de cada
                 // chat para mostrar una línea de preview no escala.
-                'messages' => fn ($q) => $q->latest('created_at')->limit(1),
+                //
+                // reorder(): la relación messages() ya ordena ASCENDENTE y un
+                // latest() encima quedaba en segundo lugar: la vista previa de
+                // cada chat mostraba su PRIMER mensaje, no el último.
+                'messages' => fn ($q) => $q->reorder()->latest('created_at')->latest('id')->limit(1),
                 'ticket',
             ])
             ->orderByDesc('last_message_at')
@@ -163,6 +182,11 @@ class ConversationController extends MetaBaseController
             // Etiqueta del enum CaseStatus.ts. 'Nuevo' cuando no hay ticket.
             'case_status'    => $conv->ticket?->statusLabel() ?? 'Nuevo',
             'channel'        => $conv->contact?->channel,
+            // Desde cuándo espera respuesta (null si el último mensaje es
+            // nuestro): la bandeja lo pinta para que se vea a quién atender.
+            'awaiting_since' => $conv->messages->first()?->direction === Message::DIRECTION_INBOUND
+                ? $conv->messages->first()?->created_at?->toIso8601String()
+                : null,
         ];
     }
 

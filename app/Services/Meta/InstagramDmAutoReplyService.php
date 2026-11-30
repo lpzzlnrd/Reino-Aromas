@@ -28,9 +28,26 @@ use Illuminate\Support\Facades\Log;
  * recibe el menú otra vez. El robot pisa la conversación justo cuando se puso
  * interesante. Con 'first' la automatización hace lo que sabe hacer —atender
  * al que llega— y se aparta en cuanto hay diálogo.
+ *
+ * "Primero" quiere decir "todavía nadie le respondió", NO "su primer mensaje".
+ * Contar entrantes dejaba sin respuesta al 25% de los DMs (datos de prod,
+ * 2026-11-30): quien empieza compartiendo una publicación manda primero un
+ * adjunto sin texto, y lo que escribía después ya no era "el primero". Y a
+ * quien llegaba por un comentario le repetía el menú que ya había recibido.
  */
 class InstagramDmAutoReplyService
 {
+    /** Motivo del corte de 'first'. Rutinario: no se registra. */
+    public const YA_RESPONDIDA = 'Ya se le respondió en esta conversación';
+
+    /**
+     * Adjuntos que son contenido de la cuenta compartido por el cliente, no una
+     * foto o un audio suyos. Tipos de la Messaging API de Instagram.
+     *
+     * @var list<string>
+     */
+    private const ADJUNTOS_DE_PUBLICACION = ['share', 'ig_reel', 'reel', 'ig_post'];
+
     public function __construct(
         private readonly InstagramService $instagram,
         private readonly OutboundMessageService $outbound,
@@ -155,8 +172,10 @@ class InstagramDmAutoReplyService
     ): ?string {
         // Un mensaje sin texto (una foto, un audio, un sticker) no se puede
         // filtrar por palabras clave ni se responde bien con un menú de
-        // cursos. Queda para un agente.
-        if ($texto === null || trim($texto) === '') {
+        // cursos. Queda para un agente. La excepción es una publicación
+        // compartida: quien manda un post del negocio está preguntando por él,
+        // y es como empieza 1 de cada 4 conversaciones.
+        if (($texto === null || trim($texto) === '') && ! $this->esPublicacionCompartida($entrante)) {
             return 'El mensaje no trae texto';
         }
 
@@ -164,18 +183,17 @@ class InstagramDmAutoReplyService
             return 'El mensaje no contiene ninguna palabra clave';
         }
 
-        // Solo el primer mensaje de la conversación. Se cuenta sobre los
-        // ENTRANTES: los salientes incluyen las respuestas automáticas
-        // anteriores y un saludo del agente, que no deberían contar como
-        // "la persona ya venía hablando".
+        // Solo si todavía nadie le respondió: ni el bot (el menú por comentario
+        // incluido), ni un agente desde el CRM o desde la app del teléfono. Un
+        // envío que falló no cuenta: esa persona no recibió nada.
         if (! $config->respondeSiempre()) {
-            $entrantes = $conversation->messages()
-                ->where('direction', Message::DIRECTION_INBOUND)
-                ->where('id', '!=', $entrante->id)
-                ->count();
+            $yaRespondida = $conversation->messages()
+                ->where('direction', Message::DIRECTION_OUTBOUND)
+                ->where('status', '!=', Message::STATUS_FAILED)
+                ->exists();
 
-            if ($entrantes > 0) {
-                return 'No es el primer mensaje de la conversación';
+            if ($yaRespondida) {
+                return self::YA_RESPONDIDA;
             }
         }
 
@@ -223,8 +241,21 @@ class InstagramDmAutoReplyService
      */
     private function esCorteRutinario(string $motivo): bool
     {
-        return str_starts_with($motivo, 'No es el primer mensaje')
+        return $motivo === self::YA_RESPONDIDA
             || str_starts_with($motivo, 'Se le respondió hace menos');
+    }
+
+    /**
+     * ¿El mensaje es una publicación, reel o post compartido?
+     *
+     * El tipo real de adjunto está en el payload de Meta: al guardarlo,
+     * resolveMessageType() lo aplana a 'document' junto con cualquier archivo.
+     */
+    private function esPublicacionCompartida(Message $entrante): bool
+    {
+        $tipo = $entrante->meta_payload['attachments'][0]['type'] ?? null;
+
+        return in_array($tipo, self::ADJUNTOS_DE_PUBLICACION, strict: true);
     }
 
     /**

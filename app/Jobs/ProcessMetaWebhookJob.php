@@ -8,6 +8,7 @@ use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Services\Meta\FacebookAccountService;
+use App\Services\TicketService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Carbon;
@@ -44,8 +45,12 @@ class ProcessMetaWebhookJob implements ShouldQueue
         private array $payload,
     ) {}
 
-    public function handle(FacebookAccountService $accounts): void
+    public function handle(FacebookAccountService $accounts, ?TicketService $tickets = null): void
     {
+        // Opcional para quien llama a handle() a mano (los tests lo hacen): el
+        // worker de la cola lo inyecta solo.
+        $tickets ??= app(TicketService::class);
+
         $entries = $this->payload['entry'] ?? [];
         if (! is_array($entries)) {
             return;
@@ -66,7 +71,7 @@ class ProcessMetaWebhookJob implements ShouldQueue
                     continue;
                 }
 
-                $this->persistMessagingEvent($event, $accounts);
+                $this->persistMessagingEvent($event, $accounts, $tickets);
             }
         }
     }
@@ -111,7 +116,7 @@ class ProcessMetaWebhookJob implements ShouldQueue
     /**
      * @param array<string, mixed> $event
      */
-    private function persistMessagingEvent(array $event, FacebookAccountService $accounts): void
+    private function persistMessagingEvent(array $event, FacebookAccountService $accounts, TicketService $tickets): void
     {
         $senderId = (string) ($event['sender']['id'] ?? '');
         $recipientId = (string) ($event['recipient']['id'] ?? '');
@@ -131,6 +136,12 @@ class ProcessMetaWebhookJob implements ShouldQueue
             return;
         }
 
+        // Un eco es un mensaje que mandó la PÁGINA (desde Meta Business Suite,
+        // el teléfono o el propio CRM). Antes se guardaba como si lo hubiera
+        // escrito el cliente: la bandeja mostraba las respuestas del negocio
+        // como mensajes entrantes y la ventana de 24 h se reabría sola.
+        $esEco = $senderId === $pageId || (bool) ($messagePayload['is_echo'] ?? false);
+
         $externalId = (string) ($messagePayload['mid'] ?? '');
         if ($externalId !== '' && Message::query()->where('external_id', $externalId)->exists()) {
             return;
@@ -143,7 +154,7 @@ class ProcessMetaWebhookJob implements ShouldQueue
         // latencia de red.
         $perfil = $this->resolverPerfil($contactPsid, $accounts);
 
-        DB::transaction(function () use ($contactPsid, $messagePayload, $externalId, $eventTime, $perfil): void {
+        $conversation = DB::transaction(function () use ($contactPsid, $messagePayload, $externalId, $eventTime, $perfil, $esEco): Conversation {
             $contact = Contact::query()->firstOrCreate(
                 ['channel' => Contact::CHANNEL_FACEBOOK, 'channel_id' => $contactPsid],
                 [
@@ -198,25 +209,37 @@ class ProcessMetaWebhookJob implements ShouldQueue
             Message::query()->create([
                 'conversation_id' => $conversation->id,
                 'sender_user_id' => null,
-                'direction' => Message::DIRECTION_INBOUND,
+                'direction' => $esEco ? Message::DIRECTION_OUTBOUND : Message::DIRECTION_INBOUND,
                 'channel' => Contact::CHANNEL_FACEBOOK,
                 'external_id' => $externalId !== '' ? $externalId : null,
                 'type' => $type,
                 'body' => $body,
                 'media_url' => $mediaUrl,
                 'meta_payload' => $messagePayload,
-                'status' => Message::STATUS_DELIVERED,
-                'sent_at' => null,
-                'delivered_at' => $eventTime,
+                'status' => $esEco ? Message::STATUS_SENT : Message::STATUS_DELIVERED,
+                'sent_at' => $esEco ? $eventTime : null,
+                'delivered_at' => $esEco ? null : $eventTime,
                 'read_at' => null,
                 'created_at' => $eventTime,
             ]);
 
-            $conversation->forceFill([
+            // Solo un mensaje del cliente abre la ventana de 24 h: un eco es
+            // nuestro y no le da permiso a nadie para escribir.
+            $conversation->forceFill(array_filter([
                 'last_message_at' => $eventTime,
-                'within_24h_window' => true,
-            ])->save();
+                'within_24h_window' => $esEco ? null : true,
+            ], fn ($v) => $v !== null))->save();
+
+            return $conversation;
         });
+
+        // Un mensaje del cliente por Messenger es un lead como cualquier otro:
+        // sin esto, la conversación aparecía en la bandeja pero nunca en el
+        // Tablero, en los reportes ni en "sin asignar". Fuera de la
+        // transacción: si el ticket fallara, el mensaje ya está a salvo.
+        if (! $esEco) {
+            $tickets->ensureTicketExists($conversation);
+        }
     }
 
     /**

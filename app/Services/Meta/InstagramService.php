@@ -141,8 +141,14 @@ class InstagramService
             return;
         }
 
-        // Ignorar mensajes de eco (mensajes que nosotros enviamos)
+        // Un eco es un mensaje que mandó la CUENTA: desde el CRM o desde la
+        // app de Instagram del teléfono. Antes se descartaban todos, así que lo
+        // que el equipo respondía desde el teléfono no existía para el CRM: el
+        // 75% de las conversaciones figuraba "sin respuesta" sin poder saber
+        // cuánto era real. Ahora se guardan los que el CRM no conoce.
         if ($messageData['is_echo'] ?? false) {
+            $this->guardarEco($messaging, $messageData);
+
             return;
         }
 
@@ -197,6 +203,81 @@ class InstagramService
         // tumbar el webhook, o Meta reintentaría y el mensaje del cliente se
         // duplicaría en la bandeja.
         $this->autoReply()->responder($conversation, $mensaje, $senderId);
+    }
+
+    /**
+     * Guarda como saliente un mensaje que la cuenta mandó fuera del CRM.
+     *
+     * El cliente es el DESTINATARIO del eco. Solo se guarda en una conversación
+     * que ya existe: un mensaje que el negocio inicia desde el teléfono a
+     * alguien que nunca escribió no es un lead del CRM.
+     *
+     * Dos defensas contra duplicados, porque el CRM también recibe el eco de
+     * lo que él mismo manda: el mid (que el CRM guarda como external_id al
+     * enviar) y, si el envío todavía no lo tenía anotado, el mismo texto
+     * saliente sin mid en los últimos minutos, al que se le pone el mid.
+     *
+     * Nunca dispara la respuesta automática ni toca la ventana de 24 h: la
+     * ventana la abre el cliente, no nosotros.
+     *
+     * @param array<string, mixed> $messaging
+     * @param array<string, mixed> $messageData
+     */
+    private function guardarEco(array $messaging, array $messageData): void
+    {
+        $igsid = (string) ($messaging['recipient']['id'] ?? '');
+        $mid   = is_string($messageData['mid'] ?? null) ? $messageData['mid'] : null;
+
+        if ($igsid === '' || ($mid !== null && Message::where('external_id', $mid)->exists())) {
+            return;
+        }
+
+        $contact = Contact::query()
+            ->where('channel', Contact::CHANNEL_INSTAGRAM)
+            ->where('channel_id', $igsid)
+            ->first();
+
+        $conversation = $contact?->conversations()->latest('id')->first();
+
+        if ($conversation === null) {
+            return;
+        }
+
+        $texto = is_string($messageData['text'] ?? null) ? $messageData['text'] : null;
+
+        if ($mid !== null && $texto !== null) {
+            $sinMid = $conversation->messages()
+                ->where('direction', Message::DIRECTION_OUTBOUND)
+                ->whereNull('external_id')
+                ->where('body', $texto)
+                ->where('created_at', '>=', now()->subMinutes(10))
+                ->latest('id')
+                ->first();
+
+            if ($sinMid !== null) {
+                $sinMid->forceFill(['external_id' => $mid])->save();
+
+                return;
+            }
+        }
+
+        Message::create([
+            'conversation_id' => $conversation->id,
+            'sender_user_id'  => null,
+            'direction'       => Message::DIRECTION_OUTBOUND,
+            'channel'         => 'instagram',
+            'external_id'     => $mid,
+            'type'            => $this->resolveMessageType($messageData),
+            'body'            => $texto,
+            'media_url'       => $this->extractMediaUrl($messageData),
+            // 'origen' distingue lo respondido desde el teléfono de lo enviado
+            // por el CRM (sender_user_id null en los dos casos).
+            'meta_payload'    => $messageData + ['origen' => 'app_instagram'],
+            'status'          => Message::STATUS_SENT,
+            'sent_at'         => now(),
+        ]);
+
+        $this->conversationService->updateLastMessageAt($conversation);
     }
 
     /**
@@ -425,7 +506,11 @@ class InstagramService
      */
     private function ultimoInteres(Conversation $conversation, Message $entrante): ?string
     {
+        // reorder(): messages() ya ordena ASCENDENTE y un latest() encima
+        // quedaba en segundo lugar: se recorría del más viejo al más nuevo y se
+        // devolvía el PRIMER tema tocado, no el último.
         $anteriores = $conversation->messages()
+            ->reorder()
             ->where('direction', Message::DIRECTION_INBOUND)
             ->where('id', '<', $entrante->id)
             ->whereNotNull('meta_payload')
