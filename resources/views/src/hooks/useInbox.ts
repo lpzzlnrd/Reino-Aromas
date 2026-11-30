@@ -107,6 +107,12 @@ export type ChatTicket = {
     state_label: string | null
     course_interest: string | null
     notes: string | null
+    /** Por dónde entró el cliente ("Comentario en un post") y el detalle. */
+    source_label?: string | null
+    source_detail?: string | null
+    /** Cómo terminó un caso cerrado. */
+    closed_outcome?: 'ganado' | 'perdido' | null
+    lost_reason_label?: string | null
     assigned_user: MessageSender | null
     tags: ChatTag[]
 }
@@ -504,7 +510,7 @@ export function useInbox() {
      */
     const updateTicket = async (
         payload: Partial<Pick<ChatTicket, 'status' | 'priority' | 'notes' | 'city' | 'state' | 'course_interest'>>
-            & { assigned_user_id?: number | null },
+            & { assigned_user_id?: number | null; closed_outcome?: 'ganado' | 'perdido' | null; lost_reason?: string | null },
     ): Promise<boolean> => {
         const ticket = detail.value?.ticket
         if (!ticket) return false

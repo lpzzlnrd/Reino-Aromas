@@ -32,6 +32,9 @@ export type QuickReplyOption = {
     /** El menú adonde lleva: sus burbujas acompañan a la respuesta. */
     target_menu_id: number | null
     target_menu_name: string | null
+    /** Lo que registra en el caso al tocarla: sede y curso. */
+    sets_city: string | null
+    sets_course: string | null
     position: number
     is_active: boolean
     /** Veces que se tocó esta opción. Meta no da esta métrica; la lleva el CRM. */
@@ -66,6 +69,8 @@ export type OptionPayload = {
     template_id?: number | null
     response_text?: string | null
     target_menu_id?: number | null
+    sets_city?: string | null
+    sets_course?: string | null
     position?: number
     is_active?: boolean
 }

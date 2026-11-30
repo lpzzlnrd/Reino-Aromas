@@ -197,7 +197,12 @@ export function useTickets() {
      * servidor y devolver la tarjeta a su columna si el PATCH falla — esperar
      * la respuesta antes de mover haría que el arrastre se sintiera roto.
      */
-    const moveTicket = async (id: number, destino: CaseStatus): Promise<boolean> => {
+    const moveTicket = async (
+        id: number,
+        destino: CaseStatus,
+        // Datos que acompañan al cambio: el resultado y el motivo al cerrar.
+        extra: Record<string, unknown> = {},
+    ): Promise<boolean> => {
         const ticket = buscar(id)
         if (!ticket) return false
 
@@ -240,7 +245,7 @@ export function useTickets() {
         let respuesta: { ticket?: BoardTicket } | undefined
 
         try {
-            const { data } = await api.patch(`/tickets/${id}`, { status })
+            const { data } = await api.patch(`/tickets/${id}`, { status, ...extra })
             respuesta = data as { ticket?: BoardTicket } | undefined
         } catch (e) {
             // Un movimiento que ya quedó obsoleto no revierte nada: la tarjeta
@@ -292,6 +297,19 @@ export function useTickets() {
         const indice = posicion >= 0 && posicion <= destino.length ? posicion : destino.length
 
         destino.splice(indice, 0, extraido.ticket)
+    }
+
+    /**
+     * Devuelve una tarjeta a la columna de su estado actual.
+     *
+     * Para cuando se suelta en Cerrado y después se cancela el "¿Cómo
+     * terminó?": draggable ya la movió, pero el estado nunca cambió.
+     */
+    const devolver = (id: number): void => {
+        const ticket = buscar(id)
+        if (!ticket) return
+
+        revertir(id, ETIQUETA_POR_STATUS[ticket.status], -1)
     }
 
     /**
@@ -466,6 +484,7 @@ export function useTickets() {
         loadBoard,
         loadCounts,
         moveTicket,
+        devolver,
         assignTicket,
         asignando,
         clearFilters,

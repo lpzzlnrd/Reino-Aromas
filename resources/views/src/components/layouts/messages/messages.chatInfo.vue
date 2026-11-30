@@ -5,6 +5,7 @@
     import { useAssignableUsers } from '@/hooks/useAssignableUsers'
     import { useAuth } from '@/composables/useAuth'
     import { CaseStatus } from '@/hooks/caseStatus'
+    import CloseOutcome, { type CloseOutcome as Resultado } from '../tickets/ticket.closeOutcome.vue'
 
     import Mail from '../../icons/icon.mail.vue'
     import Calendar from '../../icons/icon.calendar.vue'
@@ -45,6 +46,20 @@
     const contact = computed(() => detail.value?.contact ?? null)
     const ticket = computed(() => detail.value?.ticket ?? null)
 
+    /**
+     * Notas que cambió otro agente mientras este escribía.
+     *
+     * El watch de abajo solo mira el id de la conversación, así que un
+     * `ticket.updated` de otro agente reemplazaba `ticket.notes` en el store sin
+     * disparar nada aquí: al guardar, este agente pisaba silenciosamente lo que
+     * escribió el otro. Ahora se detecta y se avisa antes de sobrescribir.
+     *
+     * Declarada ANTES del watch inmediato que la limpia: ese watch corre en el
+     * setup, y si esta línea iba después daba "Cannot access before
+     * initialization" cada vez que se abría un chat.
+     */
+    const notasDeOtroAgente = ref<string | null>(null)
+
     // Las notas se editan en un textarea local y se guardan con un botón: sin
     // esto, cambiar de chat pisaría lo que el agente estaba escribiendo.
     watch(
@@ -56,16 +71,6 @@
         },
         { immediate: true },
     )
-
-    /**
-     * Notas que cambió otro agente mientras este escribía.
-     *
-     * El watch de arriba solo mira el id de la conversación, así que un
-     * `ticket.updated` de otro agente reemplazaba `ticket.notes` en el store sin
-     * disparar nada aquí: al guardar, este agente pisaba silenciosamente lo que
-     * escribió el otro. Ahora se detecta y se avisa antes de sobrescribir.
-     */
-    const notasDeOtroAgente = ref<string | null>(null)
 
     watch(
         () => ticket.value?.notes,
@@ -116,13 +121,38 @@
         select.value = valorReal
     }
 
+    /** Cerrar pide antes cómo terminó; mientras, el <select> espera aquí. */
+    const cierrePendiente = ref<{ event: Event; previo: string } | null>(null)
+
     const changeStatus = async (event: Event) => {
         const previo = ticket.value?.status ?? ''
         const valor = (event.target as HTMLSelectElement).value as TicketStatus
 
+        if (valor === 'cerrado') {
+            cierrePendiente.value = { event, previo }
+
+            return
+        }
+
         const ok = await updateTicket({ status: valor })
 
         if (!ok) revertirSelect(event, previo)
+    }
+
+    const confirmarCierre = async (resultado: Resultado): Promise<void> => {
+        const pendiente = cierrePendiente.value
+        cierrePendiente.value = null
+        if (!pendiente) return
+
+        const ok = await updateTicket({ status: 'cerrado', ...resultado })
+
+        if (!ok) revertirSelect(pendiente.event, pendiente.previo)
+    }
+
+    const cancelarCierre = (): void => {
+        const pendiente = cierrePendiente.value
+        cierrePendiente.value = null
+        if (pendiente) revertirSelect(pendiente.event, pendiente.previo)
     }
 
     const changePriority = async (event: Event) => {
@@ -357,6 +387,32 @@
                         <span class="text-xs font-semibold text-primary/50 shrink-0">Curso</span>
                         <span class="text-xs text-primary/60 truncate">{{ ticket.course_interest }}</span>
                     </div>
+
+                    <!-- Por dónde llegó: dice qué publicación o qué botón lo trajo. -->
+                    <div v-if="ticket.source_label" class="flex items-start justify-between gap-2">
+                        <span class="text-xs font-semibold text-primary/50 shrink-0">Llegó por</span>
+                        <span class="text-xs text-primary/60 text-right min-w-0">
+                            {{ ticket.source_label }}
+                            <span v-if="ticket.source_detail" class="block text-[10px] text-primary/40 truncate">«{{ ticket.source_detail }}»</span>
+                        </span>
+                    </div>
+
+                    <div v-if="ticket.closed_outcome" class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-semibold text-primary/50 shrink-0">Resultado</span>
+                        <span
+                            class="text-xs font-semibold"
+                            :class="ticket.closed_outcome === 'ganado' ? 'text-green-700' : 'text-red-600'"
+                        >
+                            {{ ticket.closed_outcome === 'ganado' ? 'Se inscribió' : `Se perdió · ${ticket.lost_reason_label ?? ''}` }}
+                        </span>
+                    </div>
+
+                    <CloseOutcome
+                        :open="cierrePendiente !== null"
+                        :contact-name="detail?.contact?.display_name"
+                        @confirm="confirmarCierre"
+                        @cancel="cancelarCierre"
+                    />
 
                     <!-- Asignación. Antes era un <span> de solo lectura: el
                          backend aceptaba assigned_user_id desde el principio,

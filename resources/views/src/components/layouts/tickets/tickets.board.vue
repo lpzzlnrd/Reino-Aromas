@@ -1,5 +1,5 @@
 <script setup lang="ts">
-    import { onMounted, reactive, watch } from 'vue'
+    import { onMounted, reactive, ref, watch } from 'vue'
     import { useRouter } from 'vue-router'
     import { VueDraggable } from 'vue-draggable-plus'
     import type { SortableEvent } from 'sortablejs'
@@ -8,6 +8,7 @@
     import { useRealtime } from '@/hooks/useRealtime'
     import { useAssignableUsers } from '@/hooks/useAssignableUsers'
     import Header from '../header/header.vue'
+    import CloseOutcome, { type CloseOutcome as Resultado } from './ticket.closeOutcome.vue'
     import Whatsapp from '../../icons/social/icon.whatsapp.vue'
     import Instagram from '../../icons/social/icon.instagram.vue'
     import Facebook from '../../icons/social/icon.facebook.vue'
@@ -35,6 +36,7 @@
         loadBoard,
         loadCounts,
         moveTicket,
+        devolver,
         assignTicket,
         asignando,
         clearFilters,
@@ -63,7 +65,40 @@
 
         if (!Number.isFinite(id) || !destino) return
 
+        // Cerrar pide antes cómo terminó (ganado o perdido, y por qué).
+        if (destino === CaseStatus.Closed) {
+            cierrePendiente.value = id
+
+            return
+        }
+
         void moveTicket(id, destino)
+    }
+
+    const cierrePendiente = ref<number | null>(null)
+
+    const nombreDelCierre = (): string | null => {
+        const id = cierrePendiente.value
+        if (id === null) return null
+
+        for (const columna of Object.values(board)) {
+            const t = columna.find((x: BoardTicket) => x.id === id)
+            if (t) return t.contact?.display_name ?? null
+        }
+
+        return null
+    }
+
+    const confirmarCierre = (resultado: Resultado): void => {
+        const id = cierrePendiente.value
+        cierrePendiente.value = null
+        if (id !== null) void moveTicket(id, CaseStatus.Closed, resultado)
+    }
+
+    const cancelarCierre = (): void => {
+        const id = cierrePendiente.value
+        cierrePendiente.value = null
+        if (id !== null) devolver(id)
     }
 
     /**
@@ -71,8 +106,12 @@
      * pertenece a un hook que el tablero no monta, y pasarle el id por la ruta
      * requiere un parámetro que /app/messages no declara. Queda anotado.
      */
-    const abrirChat = (): void => {
-        router.push({ name: 'Messages Home' })
+    const abrirChat = (conversationId?: number): void => {
+        // La bandeja abre el chat con ?chat=ID (lo agregó la Fase 1).
+        router.push({
+            name: 'Messages Home',
+            query: conversationId ? { chat: String(conversationId) } : undefined,
+        })
     }
 
     const channelIcon = (canal: string) =>
@@ -281,9 +320,9 @@
                         v-for="ticket in board[status]"
                         :key="ticket.id"
                         :data-ticket-id="ticket.id"
-                        @click="abrirChat"
-                        @keydown.enter.prevent="abrirChat"
-                        @keydown.space.prevent="abrirChat"
+                        @click="abrirChat(ticket.conversation_id)"
+                        @keydown.enter.prevent="abrirChat(ticket.conversation_id)"
+                        @keydown.space.prevent="abrirChat(ticket.conversation_id)"
                         tabindex="0"
                         role="button"
                         :aria-label="`Caso de ${ticket.contact?.display_name || 'contacto sin nombre'}, ${status}, prioridad ${priorityLabel(ticket.priority)}. Abrir la conversación.`"
@@ -392,5 +431,13 @@
                 </VueDraggable>
             </section>
         </div>
+
+        <!-- Al soltar en Cerrado: ¿se inscribió o se perdió, y por qué? -->
+        <CloseOutcome
+            :open="cierrePendiente !== null"
+            :contact-name="nombreDelCierre()"
+            @confirm="confirmarCierre"
+            @cancel="cancelarCierre"
+        />
     </div>
 </template>
