@@ -192,7 +192,12 @@ class InstagramService
 
         $mensaje = $this->storeInboundMessage($conversation, $messageData, $externalId);
 
-        $this->ticketService->ensureTicketExists($conversation);
+        // Origen: un anuncio o un enlace ig.me traen `referral`; si no, escribió
+        // directo al privado.
+        $this->ticketService->ensureTicketExists(
+            $conversation,
+            TicketService::origenDesdeReferral($messaging['referral'] ?? $messageData['referral'] ?? null, 'dm'),
+        );
 
         $this->conversationService->updateLastMessageAt($conversation);
         $this->conversationService->refreshWindowStatus($conversation);
@@ -382,7 +387,24 @@ class InstagramService
             'status'          => 'delivered',
         ]);
 
-        $this->ticketService->ensureTicketExists($conversation);
+        // Origen: qué botón lo trajo (solo cuenta si es su primer contacto).
+        $ticket = $this->ticketService->ensureTicketExists($conversation, [
+            'source' => match ($automatizacion?->kind) {
+                InstagramAutomation::KIND_ICE_BREAKER => 'ice_breaker',
+                InstagramAutomation::KIND_MENU_ITEM   => 'menu',
+                InstagramAutomation::KIND_QUICK_REPLY => 'quick_reply',
+                default                               => 'dm',
+            },
+            'ref'   => $payload,
+            'label' => $automatizacion?->title ?? $titulo,
+        ]);
+
+        // El botón dice sede y curso: quedan en el caso. Antes se guardaba el
+        // título del botón ("Que incluye") como curso y la sede quedaba vacía.
+        if ($automatizacion !== null) {
+            $this->registrarSedeYCurso($ticket, $automatizacion);
+        }
+
         $this->conversationService->updateLastMessageAt($conversation);
         $this->conversationService->refreshWindowStatus($conversation);
 
@@ -436,6 +458,29 @@ class InstagramService
         // Se encola por el servicio comun para que el mensaje quede persistido
         // como 'pending' y visible en el chat aunque la cola este caida.
         $this->outbound->queueTextMessage($conversation, $respuesta);
+    }
+
+    /**
+     * Copia al caso la sede y el curso que dice el botón tocado.
+     *
+     * Gana la última elección mientras el caso no esté reservado ni cerrado:
+     * quien mira Valencia y después Caracas está interesado en Caracas. Una vez
+     * reservado, lo que cuenta es lo que reservó.
+     */
+    private function registrarSedeYCurso(Ticket $ticket, InstagramAutomation $boton): void
+    {
+        if (in_array($ticket->status, [Ticket::STATUS_RESERVADO, Ticket::STATUS_CERRADO], true)) {
+            return;
+        }
+
+        $cambios = array_filter([
+            'city'            => $boton->sets_city,
+            'course_interest' => $boton->sets_course,
+        ], fn ($v) => is_string($v) && $v !== '');
+
+        if ($cambios !== []) {
+            $ticket->update($cambios);
+        }
     }
 
     /**

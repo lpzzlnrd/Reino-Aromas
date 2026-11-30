@@ -149,7 +149,12 @@ class WhatsAppService
         // El ticket se crea SIEMPRE, antes de intentar el Flow. Es la red de
         // seguridad: si el Flow falla o el lead lo cierra sin completarlo, el
         // ticket sigue en la bandeja para que un agente lo atienda.
-        $this->ticketService->ensureTicketExists($conversation);
+        // Origen del lead: un anuncio Click-to-WhatsApp trae `referral`; si no,
+        // escribió directo.
+        $this->ticketService->ensureTicketExists(
+            $conversation,
+            TicketService::origenDesdeReferral($message['referral'] ?? null, 'whatsapp'),
+        );
 
         $this->conversationService->updateLastMessageAt($conversation);
         $this->conversationService->refreshWindowStatus($conversation);

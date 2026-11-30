@@ -149,6 +149,29 @@ class TicketController extends MetaBaseController
         }
 
         $directos = array_intersect_key($data, array_flip(['city', 'state', 'course_interest', 'notes']));
+
+        // El resultado del cierre va con el cierre. Si el caso se reabre, el
+        // resultado anterior ya no vale y se limpia.
+        if (array_key_exists('status', $data)) {
+            $cerrado = $data['status'] === Ticket::STATUS_CERRADO;
+
+            $directos['closed_outcome'] = $cerrado ? ($data['closed_outcome'] ?? null) : null;
+            $directos['lost_reason'] = $cerrado && ($data['closed_outcome'] ?? null) === Ticket::OUTCOME_PERDIDO
+                ? ($data['lost_reason'] ?? null)
+                : null;
+
+            if ($cerrado && $directos['closed_outcome'] !== $ticket->closed_outcome) {
+                $this->activityLog->log(
+                    causerType: User::class,
+                    causerId: $user->id,
+                    targetType: Ticket::class,
+                    targetId: $ticket->id,
+                    action: 'ticket.closed',
+                    metadata: ['outcome' => $directos['closed_outcome'], 'lost_reason' => $directos['lost_reason']],
+                );
+            }
+        }
+
         if ($directos !== []) {
             $ticket->update($directos);
         }
@@ -230,6 +253,15 @@ class TicketController extends MetaBaseController
             'notes'           => $ticket->notes,
             'reserved_at'     => $ticket->reserved_at?->toIso8601String(),
             'closed_at'       => $ticket->closed_at?->toIso8601String(),
+            'closed_outcome'  => $ticket->closed_outcome,
+            'lost_reason'     => $ticket->lost_reason,
+            'lost_reason_label' => $ticket->lost_reason !== null ? (Ticket::lostReasons()[$ticket->lost_reason] ?? $ticket->lost_reason) : null,
+            // De dónde vino el cliente: el agente lo ve en la ficha.
+            'source'          => $ticket->source,
+            'source_label'    => $ticket->source !== null ? (Ticket::sourceLabels()[$ticket->source] ?? $ticket->source) : null,
+            'source_detail'   => $ticket->source_label,
+            'qualified_at'    => $ticket->qualified_at?->toIso8601String(),
+            'first_response_at' => $ticket->first_response_at?->toIso8601String(),
             'updated_at'      => $ticket->updated_at?->toIso8601String(),
             'contact'         => $contact ? [
                 'id'                  => $contact->id,

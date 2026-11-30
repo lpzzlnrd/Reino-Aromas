@@ -3,6 +3,7 @@
     import Header from '../header/header.vue'
     import { useDashboard } from '@/hooks/useDashboard'
     import { CaseStatus } from '@/hooks/caseStatus'
+    import Funnel from './reports.funnel.vue'
 
     import Chart from '../../icons/icon.chart.vue'
     import Whatsapp from '../../icons/social/icon.whatsapp.vue'
@@ -63,10 +64,24 @@
         return { from: isoDate(desde) }
     }
 
+    /** Lo que se le pasa al embudo: el mismo periodo que el resto de la página. */
+    const paramsEmbudo = ref<Record<string, string>>(paramsDelPeriodo() as Record<string, string>)
+
     const cargar = () => {
         const params = paramsDelPeriodo()
         loadSummary(params)
         loadActivity({ ...params, limit: 30 })
+        paramsEmbudo.value = params as Record<string, string>
+    }
+
+    /**
+     * Cuántos llegaron a reservar según el embudo (lo ALCANZARON, aunque hoy
+     * estén cerrados). null mientras no cargue.
+     */
+    const conversionEmbudo = ref<number | null>(null)
+
+    const alCargarEmbudo = (e: { stages: { key: string; pct_of_total: number }[] }) => {
+        conversionEmbudo.value = e.stages.find((s) => s.key === 'reservados')?.pct_of_total ?? null
     }
 
     const cambiarPeriodo = (valor: Periodo) => {
@@ -90,6 +105,11 @@
      * calcula acá y no en el backend porque sale de dos números que ya vienen.
      */
     const tasaConversion = computed(() => {
+        // La del embudo cuenta a todos los que llegaron a reservar. La de
+        // respaldo divide los reservados ACTUALES, y un caso que pasaba de
+        // Reservado a Cerrado dejaba de contar.
+        if (conversionEmbudo.value !== null) return conversionEmbudo.value
+
         const total = totals.value.tickets
         return total > 0 ? (reservados.value / total) * 100 : 0
     })
@@ -348,6 +368,9 @@
                     </p>
                 </div>
             </section>
+
+            <!-- Embudo: de dónde vienen y en qué paso se caen. -->
+            <Funnel :params="paramsEmbudo" @cargado="alCargarEmbudo" />
 
             <!-- Cursos + prioridad -->
             <div class="grid grid-cols-12 gap-5 mb-6">

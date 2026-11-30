@@ -13,10 +13,21 @@ class TicketService
     /**
      * Crea un ticket para la conversación si todavía no tiene uno.
      */
-    public function ensureTicketExists(Conversation $conversation): Ticket
+    /**
+     * @param array{source?: string|null, ref?: string|null, label?: string|null}|null $origen
+     *        Por dónde entró el cliente. Solo cuenta el PRIMER contacto: si el
+     *        caso ya existe, no se pisa (salvo que no tuviera origen).
+     */
+    public function ensureTicketExists(Conversation $conversation, ?array $origen = null): Ticket
     {
         if ($conversation->ticket) {
-            return $conversation->ticket;
+            $ticket = $conversation->ticket;
+
+            if ($origen !== null && $ticket->source === null && ($origen['source'] ?? null) !== null) {
+                $ticket->update($this->camposDeOrigen($origen));
+            }
+
+            return $ticket;
         }
 
         $ticket = $conversation->ticket()->create([
@@ -27,6 +38,7 @@ class TicketService
             // por estado no necesite un JOIN y el ticket conserve de donde
             // venia el cliente aunque despues se corrija su ficha.
             'state'    => $conversation->contact->state,
+            ...($origen !== null ? $this->camposDeOrigen($origen) : []),
         ]);
 
         $this->activityLogService->log(
@@ -35,10 +47,53 @@ class TicketService
             targetType: Ticket::class,
             targetId:   $ticket->id,
             action:     'ticket.created',
-            metadata:   ['channel' => $conversation->contact->channel],
+            metadata:   ['channel' => $conversation->contact->channel, 'source' => $ticket->source],
         );
 
         return $ticket;
+    }
+
+    /**
+     * El origen de un mensaje que trae `referral`: un anuncio (Click-to-
+     * WhatsApp, Click-to-Instagram/Messenger) o un enlace ig.me / m.me.
+     *
+     * Las tres APIs lo mandan con nombres distintos; se aceptan todos. Sin
+     * referral devuelve el origen por defecto del canal.
+     *
+     * @return array{source: string, ref?: string|null, label?: string|null}
+     */
+    public static function origenDesdeReferral(mixed $referral, string $porDefecto): array
+    {
+        if (! is_array($referral) || $referral === []) {
+            return ['source' => $porDefecto];
+        }
+
+        $tipo = strtolower((string) ($referral['source_type'] ?? $referral['source'] ?? ''));
+        $esAnuncio = in_array($tipo, ['ad', 'ads'], true)
+            || isset($referral['ad_id'])
+            || isset($referral['ads_context_data']);
+
+        $ref = $referral['ad_id'] ?? $referral['source_id'] ?? $referral['ref'] ?? null;
+        $etiqueta = $referral['ads_context_data']['ad_title'] ?? $referral['headline'] ?? $referral['ref'] ?? null;
+
+        return [
+            'source' => $esAnuncio ? 'ad' : 'link',
+            'ref'    => is_scalar($ref) ? (string) $ref : null,
+            'label'  => is_string($etiqueta) ? $etiqueta : null,
+        ];
+    }
+
+    /**
+     * @param  array{source?: string|null, ref?: string|null, label?: string|null} $origen
+     * @return array{source: string|null, source_ref: string|null, source_label: string|null}
+     */
+    private function camposDeOrigen(array $origen): array
+    {
+        return [
+            'source'       => $origen['source'] ?? null,
+            'source_ref'   => isset($origen['ref']) ? mb_substr((string) $origen['ref'], 0, 191) : null,
+            'source_label' => isset($origen['label']) ? mb_substr((string) $origen['label'], 0, 255) : null,
+        ];
     }
 
     /**
@@ -65,6 +120,9 @@ class TicketService
         array $extra = [],
     ): Ticket {
         $anterior = ['status' => $ticket->status, 'priority' => $ticket->priority];
+
+        // Para el historial de etapas: este cambio lo hizo una automatización.
+        $ticket->origenCambio = $origen;
 
         $ticket->update([
             'status'      => $status,

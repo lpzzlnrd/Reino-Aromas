@@ -36,6 +36,9 @@ export type InstagramAutomation = {
     /** El menú adonde lleva: sus burbujas acompañan a la respuesta. */
     target_menu_id: number | null
     target_menu_name: string | null
+    /** Lo que registra en el caso al tocarlo: sede y curso. */
+    sets_city: string | null
+    sets_course: string | null
     url: string | null
     position: number
     is_active: boolean
@@ -57,6 +60,8 @@ export type AutomationPayload = {
     template_id?: number | null
     response_text?: string | null
     target_menu_id?: number | null
+    sets_city?: string | null
+    sets_course?: string | null
     url?: string | null
     position?: number
     is_active?: boolean

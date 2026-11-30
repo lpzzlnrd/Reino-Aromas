@@ -30,6 +30,68 @@ class Ticket extends Model
     public const PRIORITY_ALTA     = 'alta';
     public const PRIORITY_MUY_ALTA = 'muy_alta';
 
+    /** Cómo terminó un caso cerrado. */
+    public const OUTCOME_GANADO  = 'ganado';
+    public const OUTCOME_PERDIDO = 'perdido';
+
+    /** Estados que cuentan como "calificado": pasó de Nuevo con interés real. */
+    public const ESTADOS_CALIFICADOS = [
+        self::STATUS_INTERESADO,
+        self::STATUS_ALTA_PRIORIDAD,
+        self::STATUS_EN_SEGUIMIENTO,
+        self::STATUS_RESERVADO,
+    ];
+
+    /**
+     * Por qué se perdió un caso. Lo elige el agente al cerrarlo; es lo que dice
+     * qué arreglar (precios, fechas, sedes) en vez de adivinarlo.
+     *
+     * @return array<string, string>
+     */
+    public static function lostReasons(): array
+    {
+        return [
+            'precio'      => 'Le pareció caro',
+            'fecha'       => 'La fecha u horario no le sirve',
+            'sede'        => 'No hay sede cerca',
+            'sin_respuesta' => 'Dejó de responder',
+            'solo_info'   => 'Solo quería información',
+            'otro_lugar'  => 'Se inscribió en otro lado',
+            'otro'        => 'Otro motivo',
+        ];
+    }
+
+    /**
+     * Por dónde entró el cliente, en palabras del negocio.
+     *
+     * @return array<string, string>
+     */
+    public static function sourceLabels(): array
+    {
+        return [
+            'comment'     => 'Comentario en un post',
+            'dm'          => 'Mensaje al privado',
+            'ice_breaker' => 'Pregunta frecuente',
+            'menu'        => 'Menú del chat',
+            'quick_reply' => 'Burbuja de un menú',
+            'ad'          => 'Anuncio',
+            'link'        => 'Enlace directo',
+            'messenger'   => 'Messenger',
+            'whatsapp'    => 'WhatsApp',
+            'manual'      => 'Cargado a mano',
+        ];
+    }
+
+    /**
+     * Quién o qué hizo el próximo cambio de estado, para el historial.
+     *
+     * Propiedad PHP declarada y no atributo: Eloquent no la guarda en la base.
+     * La pone TicketService antes de un cambio automático ('instagram_whatsapp',
+     * 'whatsapp_flow'); sin ella, el cambio es 'manual' si hay un usuario con
+     * sesión y 'sistema' si no.
+     */
+    public ?string $origenCambio = null;
+
     /**
      * Etiquetas que espera el enum CaseStatus.ts del frontend.
      *
@@ -94,9 +156,18 @@ class Ticket extends Model
         'notes',
         'reserved_at',
         'closed_at',
+        'source',
+        'source_ref',
+        'source_label',
+        'qualified_at',
+        'first_response_at',
+        'closed_outcome',
+        'lost_reason',
     ];
 
     protected $casts = [
+        'qualified_at'      => 'datetime',
+        'first_response_at' => 'datetime',
         'reserved_at' => 'datetime',
         'closed_at'   => 'datetime',
     ];
@@ -113,6 +184,38 @@ class Ticket extends Model
      */
     protected static function booted(): void
     {
+        // La fecha en que se calificó va en el MISMO guardado que el cambio de
+        // estado: así no hace falta un segundo save (que dispararía los
+        // eventos otra vez). Un caso ganado también cuenta como calificado.
+        $marcarCalificado = function (Ticket $ticket): void {
+            $califica = in_array($ticket->status, self::ESTADOS_CALIFICADOS, true)
+                || $ticket->closed_outcome === self::OUTCOME_GANADO;
+
+            if ($califica && $ticket->qualified_at === null) {
+                $ticket->qualified_at = now();
+            }
+        };
+
+        static::creating($marcarCalificado);
+        static::updating(function (Ticket $ticket) use ($marcarCalificado): void {
+            if ($ticket->isDirty('status') || $ticket->isDirty('closed_outcome')) {
+                $marcarCalificado($ticket);
+            }
+        });
+
+        // El historial de etapas: una fila al nacer y otra por cada cambio de
+        // estado. Es lo que permite contar cuántos casos ALCANZARON cada etapa
+        // y cuánto tardaron, no solo dónde están hoy.
+        static::created(function (Ticket $ticket): void {
+            $ticket->registrarCambioDeEstado(null);
+        });
+
+        static::updated(function (Ticket $ticket): void {
+            if ($ticket->wasChanged('status')) {
+                $ticket->registrarCambioDeEstado($ticket->getOriginal('status'));
+            }
+        });
+
         static::updated(function (Ticket $ticket): void {
             $relevantes = ['status', 'priority', 'assigned_user_id'];
 
@@ -130,6 +233,28 @@ class Ticket extends Model
 
             TicketUpdated::dispatch($ticket, $previos);
         });
+    }
+
+    public function statusHistory(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(TicketStatusHistory::class)->orderBy('created_at')->orderBy('id');
+    }
+
+    private function registrarCambioDeEstado(?string $desde): void
+    {
+        $usuario = auth()->id();
+
+        TicketStatusHistory::create([
+            'ticket_id'      => $this->id,
+            'from_status'    => $desde,
+            'to_status'      => $this->status,
+            'causer_user_id' => $usuario,
+            'origin'         => $this->origenCambio ?? ($usuario !== null ? 'manual' : 'sistema'),
+            'created_at'     => now(),
+        ]);
+
+        // Se consume: el próximo cambio dice su propio origen.
+        $this->origenCambio = null;
     }
 
     public function conversation(): BelongsTo

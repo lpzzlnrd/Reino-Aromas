@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Models\ActivityLog;
 use App\Models\Contact;
 use App\Models\Conversation;
+use App\Models\Message;
 use App\Models\Ticket;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -59,6 +60,187 @@ class ReportController extends MetaBaseController
                 'to'   => $hasta?->toDateString(),
             ],
         ]);
+    }
+
+    /**
+     * GET /api/reports/funnel?from=&to=&channel=&source=&city=
+     *
+     * El embudo de clientes potenciales del periodo: cuántos casos ALCANZARON
+     * cada etapa (no dónde están hoy), cuánto tardaron, y de dónde vienen los
+     * que avanzan (origen, sede, canal, publicación). Cohorte = casos creados
+     * en el rango.
+     *
+     * Reemplaza la "conversión" del panel, que dividía los reservados ACTUALES
+     * entre el total: un caso que pasaba de Reservado a Cerrado dejaba de
+     * contar.
+     *
+     * Ojo de alcance: el SKILL pone "estadísticas avanzadas" como mejora fuera
+     * del alcance original (cotizable). Lo pidió el dev el 2026-11-30.
+     */
+    public function funnel(Request $request): JsonResponse
+    {
+        [$desde, $hasta] = $this->rango($request);
+
+        $tickets = $this->enRango(Ticket::query(), $desde, $hasta, 'tickets.created_at')
+            ->select('tickets.*')
+            // "Atendido": recibió al menos un mensaje nuestro (bot o persona)
+            // que no falló.
+            ->addSelect(['atendido' => Message::query()
+                ->selectRaw('1')
+                ->whereColumn('messages.conversation_id', 'tickets.conversation_id')
+                ->where('direction', Message::DIRECTION_OUTBOUND)
+                ->where('status', '!=', Message::STATUS_FAILED)
+                ->limit(1)])
+            ->when($request->filled('source'), fn ($q) => $q->where('source', $request->query('source')))
+            ->when($request->filled('city'), fn ($q) => $q->where('city', $request->query('city')))
+            ->when($request->filled('channel'), fn ($q) => $q->whereHas(
+                'conversation.contact',
+                fn ($c) => $c->where('channel', $request->query('channel')),
+            ))
+            ->with('conversation.contact:id,channel')
+            ->get();
+
+        $etapas = [
+            'leads'       => ['Clientes potenciales', fn (Ticket $t): bool => true],
+            'atendidos'   => ['Recibieron respuesta', fn (Ticket $t): bool => $t->atendido !== null],
+            'calificados' => ['Mostraron interés', fn (Ticket $t): bool => $this->calificado($t)],
+            'reservados'  => ['Reservaron', fn (Ticket $t): bool => $this->reservo($t)],
+            'ganados'     => ['Se inscribieron', fn (Ticket $t): bool => $t->closed_outcome === Ticket::OUTCOME_GANADO],
+        ];
+
+        $total = $tickets->count();
+        $anterior = null;
+        $resumen = [];
+
+        foreach ($etapas as $clave => [$etiqueta, $alcanzo]) {
+            $cuantos = $tickets->filter($alcanzo)->count();
+
+            $resumen[] = [
+                'key'          => $clave,
+                'label'        => $etiqueta,
+                'count'        => $cuantos,
+                'pct_of_total' => $total > 0 ? round($cuantos / $total * 100, 1) : 0.0,
+                // De los que llegaron a la etapa anterior, cuántos pasaron a esta:
+                // es donde se ve en qué paso se cae la gente.
+                'pct_of_prev'  => $anterior !== null && $anterior > 0 ? round($cuantos / $anterior * 100, 1) : null,
+            ];
+
+            $anterior = $cuantos;
+        }
+
+        return response()->json([
+            'stages'       => $resumen,
+            'lost'         => $tickets->where('closed_outcome', Ticket::OUTCOME_PERDIDO)->count(),
+            'times'        => [
+                'hours_to_first_human_response' => $this->mediana($tickets, 'first_response_at', 3600),
+                'days_to_qualify'               => $this->mediana($tickets, 'qualified_at', 86400),
+                'days_to_reserve'               => $this->mediana($tickets, 'reserved_at', 86400),
+            ],
+            'by_source'    => $this->embudoPor($tickets, fn (Ticket $t): string => $t->source ?? 'sin_dato', Ticket::sourceLabels()),
+            'by_city'      => $this->embudoPor($tickets, fn (Ticket $t): string => $t->city ?? 'sin_dato', [
+                'caracas' => 'Caracas', 'valencia' => 'Valencia', 'barquisimeto' => 'Barquisimeto',
+                'maracay' => 'Maracay', 'margarita' => 'Margarita',
+            ]),
+            'by_channel'   => $this->embudoPor($tickets, fn (Ticket $t): string => $t->conversation?->contact?->channel ?? 'sin_dato', [
+                'instagram' => 'Instagram', 'facebook' => 'Messenger', 'whatsapp' => 'WhatsApp',
+            ]),
+            // Qué publicaciones traen clientes que avanzan: el media_id del post
+            // donde comentaron, con un comentario de ejemplo para reconocerla.
+            'top_posts'    => $this->embudoPor(
+                $tickets->where('source', 'comment')->whereNotNull('source_ref'),
+                fn (Ticket $t): string => (string) $t->source_ref,
+                [],
+                10,
+            ),
+            'lost_reasons' => $tickets->where('closed_outcome', Ticket::OUTCOME_PERDIDO)
+                ->groupBy(fn (Ticket $t): string => $t->lost_reason ?? 'sin_dato')
+                ->map(fn ($grupo, string $motivo): array => [
+                    'key'   => $motivo,
+                    'label' => Ticket::lostReasons()[$motivo] ?? 'Sin motivo',
+                    'count' => $grupo->count(),
+                ])
+                ->sortByDesc('count')
+                ->values(),
+            'range'        => [
+                'from' => $desde?->toDateString(),
+                'to'   => $hasta?->toDateString(),
+            ],
+        ]);
+    }
+
+    private function calificado(Ticket $t): bool
+    {
+        return $t->qualified_at !== null
+            || in_array($t->status, Ticket::ESTADOS_CALIFICADOS, true)
+            || $t->closed_outcome === Ticket::OUTCOME_GANADO;
+    }
+
+    private function reservo(Ticket $t): bool
+    {
+        return $t->reserved_at !== null
+            || $t->status === Ticket::STATUS_RESERVADO
+            || $t->closed_outcome === Ticket::OUTCOME_GANADO;
+    }
+
+    /**
+     * Mediana del tiempo desde que se creó el caso hasta una fecha, en la unidad
+     * pedida. Mediana y no promedio: un caso que tardó 3 meses arrastraría el
+     * promedio y escondería lo que pasa normalmente.
+     *
+     * @param \Illuminate\Support\Collection<int, Ticket> $tickets
+     */
+    private function mediana(\Illuminate\Support\Collection $tickets, string $columna, int $segundosPorUnidad): ?float
+    {
+        $valores = $tickets
+            ->filter(fn (Ticket $t): bool => $t->{$columna} !== null && $t->created_at !== null)
+            ->map(fn (Ticket $t): float => max(0, $t->created_at->diffInSeconds($t->{$columna}, false)) / $segundosPorUnidad)
+            ->sort()
+            ->values();
+
+        $n = $valores->count();
+
+        if ($n === 0) {
+            return null;
+        }
+
+        $mitad = intdiv($n, 2);
+        $mediana = $n % 2 === 1 ? $valores[$mitad] : ($valores[$mitad - 1] + $valores[$mitad]) / 2;
+
+        return round($mediana, 1);
+    }
+
+    /**
+     * El embudo partido por una dimensión (origen, sede, canal, publicación).
+     *
+     * @param \Illuminate\Support\Collection<int, Ticket> $tickets
+     * @param callable(Ticket): string                    $clave
+     * @param array<string, string>                       $etiquetas
+     * @return list<array<string, mixed>>
+     */
+    private function embudoPor(\Illuminate\Support\Collection $tickets, callable $clave, array $etiquetas, ?int $tope = null): array
+    {
+        $filas = $tickets
+            ->groupBy($clave)
+            ->map(function ($grupo, string $valor) use ($etiquetas): array {
+                $leads = $grupo->count();
+                $reservados = $grupo->filter(fn (Ticket $t): bool => $this->reservo($t))->count();
+
+                return [
+                    'key'         => $valor,
+                    'label'       => $etiquetas[$valor] ?? ($valor === 'sin_dato' ? 'Sin dato' : $valor),
+                    // Para reconocer una publicación sin abrir Instagram.
+                    'example'     => $grupo->first()?->source_label,
+                    'leads'       => $leads,
+                    'qualified'   => $grupo->filter(fn (Ticket $t): bool => $this->calificado($t))->count(),
+                    'reserved'    => $reservados,
+                    'won'         => $grupo->where('closed_outcome', Ticket::OUTCOME_GANADO)->count(),
+                    'conversion'  => $leads > 0 ? round($reservados / $leads * 100, 1) : 0.0,
+                ];
+            })
+            ->sortByDesc('leads')
+            ->values();
+
+        return ($tope !== null ? $filas->take($tope) : $filas)->all();
     }
 
     /**

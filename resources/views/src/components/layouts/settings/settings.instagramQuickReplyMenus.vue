@@ -118,8 +118,19 @@
         template_id: null as number | null,
         response_text: '',
         target_menu_id: null as number | null,
+        sets_city: null as string | null,
+        sets_course: '',
         is_active: true,
     })
+
+    /** Las 5 sedes, igual que tickets.city. */
+    const SEDES = [
+        { valor: 'caracas', etiqueta: 'Caracas' },
+        { valor: 'valencia', etiqueta: 'Valencia' },
+        { valor: 'barquisimeto', etiqueta: 'Barquisimeto' },
+        { valor: 'maracay', etiqueta: 'Maracay' },
+        { valor: 'margarita', etiqueta: 'Margarita' },
+    ]
 
     useModal(modalOpcion, () => cerrarModalOpcion(), { panel: panelOpcion })
 
@@ -131,6 +142,8 @@
             template_id: null,
             response_text: '',
             target_menu_id: null,
+            sets_city: null,
+            sets_course: '',
             is_active: true,
         }
         modalOpcion.value = true
@@ -144,6 +157,8 @@
             template_id: opcion.template_id,
             response_text: opcion.response_text ?? '',
             target_menu_id: opcion.target_menu_id,
+            sets_city: opcion.sets_city,
+            sets_course: opcion.sets_course ?? '',
             is_active: opcion.is_active,
         }
         modalOpcion.value = true
@@ -175,6 +190,8 @@
             target_menu_id: tipo === 'template' || tipo === 'text' || tipo === 'menu'
                 ? formOpcion.value.target_menu_id
                 : null,
+            sets_city: formOpcion.value.sets_city,
+            sets_course: formOpcion.value.sets_course.trim() || null,
             is_active: formOpcion.value.is_active,
         }
 
@@ -627,6 +644,32 @@
                             (ej: «Inscribirme», «Otras sedes»).
                         </span>
                     </label>
+
+                    <!-- Lo que el caso aprende al tocarla: así el Tablero y los
+                         reportes saben la sede y el curso sin que nadie lo
+                         escriba a mano. -->
+                    <div class="grid grid-cols-2 gap-2">
+                        <label class="flex flex-col gap-1">
+                            <span class="text-[11px] font-bold uppercase tracking-widest text-primary/50">Registrar sede</span>
+                            <select
+                                v-model="formOpcion.sets_city"
+                                class="px-3 py-2.5 rounded-xl border border-primary/12 text-sm text-primary focus:outline-none focus:border-secondary/50 transition-colors cursor-pointer"
+                            >
+                                <option :value="null">—</option>
+                                <option v-for="s in SEDES" :key="s.valor" :value="s.valor">{{ s.etiqueta }}</option>
+                            </select>
+                        </label>
+                        <label class="flex flex-col gap-1">
+                            <span class="text-[11px] font-bold uppercase tracking-widest text-primary/50">Registrar curso</span>
+                            <input
+                                v-model="formOpcion.sets_course"
+                                type="text"
+                                maxlength="120"
+                                placeholder="Velas, Jabones..."
+                                class="px-3 py-2.5 rounded-xl border border-primary/12 text-sm text-primary focus:outline-none focus:border-secondary/50 transition-colors placeholder:text-primary/25"
+                            />
+                        </label>
+                    </div>
 
                     <label class="flex items-center gap-2 cursor-pointer">
                         <input v-model="formOpcion.is_active" type="checkbox" class="accent-secondary" />

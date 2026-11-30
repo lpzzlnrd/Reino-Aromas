@@ -238,7 +238,10 @@ class ProcessMetaWebhookJob implements ShouldQueue
         // Tablero, en los reportes ni en "sin asignar". Fuera de la
         // transacción: si el ticket fallara, el mensaje ya está a salvo.
         if (! $esEco) {
-            $tickets->ensureTicketExists($conversation);
+            $tickets->ensureTicketExists(
+                $conversation,
+                TicketService::origenDesdeReferral($event['referral'] ?? $messagePayload['referral'] ?? null, 'messenger'),
+            );
         }
     }
 

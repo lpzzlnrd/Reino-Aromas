@@ -385,7 +385,13 @@ class InstagramCommentService
             ]);
 
             // Un ticket para que el lead no se quede sin dueño en la bandeja.
-            $this->ticketService->ensureTicketExists($conversation);
+            // Origen: el comentario y el POST donde se hizo (media_id). Es lo que
+            // permite saber qué publicación trae clientes.
+            $this->ticketService->ensureTicketExists($conversation, [
+                'source' => 'comment',
+                'ref'    => $mediaId,
+                'label'  => $comentario,
+            ]);
 
             $this->conversationService->updateLastMessageAt($conversation);
             $this->conversationService->refreshWindowStatus($conversation);

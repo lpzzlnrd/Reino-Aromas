@@ -62,6 +62,8 @@ class InstagramAutomation extends Model
         'template_id',
         'response_text',
         'target_menu_id',
+        'sets_city',
+        'sets_course',
         'url',
         'position',
         'is_active',
