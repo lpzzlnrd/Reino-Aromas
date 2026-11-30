@@ -1,5 +1,6 @@
 <script setup lang="ts">
     import { onMounted, computed } from 'vue'
+    import { useRouter } from 'vue-router'
     import Header from '../header/header.vue'
     import Instagram from '../../icons/social/icon.instagram.vue'
     import Facebook from '../../icons/social/icon.facebook.vue'
@@ -56,6 +57,16 @@
     }
 
     const total = computed(() => accounts.value.length)
+
+    const router = useRouter()
+
+    /*
+     * Instagram con el token rechazado NO se arregla con "Vincular cuenta":
+     * ese botón abre el Embedded Signup de Facebook, que da un token de otra
+     * API. Se arregla pegando un token nuevo en Automatizar IG.
+     */
+    const instagramConTokenCaido = (cuenta: MetaAccountState): boolean =>
+        cuenta.channel === 'instagram' && cuenta.status === 'error' && cuenta.source === 'env'
 
     /** Texto de estado bajo el nombre del canal. */
     const estadoTexto = (cuenta: MetaAccountState): string => {
@@ -222,7 +233,15 @@
                     <!-- Acciones -->
                     <div class="flex flex-col items-stretch gap-2 w-full mt-auto">
                         <button
-                            v-if="!cuenta.connected"
+                            v-if="instagramConTokenCaido(cuenta)"
+                            @click="router.push({ name: 'Instagram Automations' })"
+                            class="text-sm font-bold px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white transition-colors cursor-pointer"
+                        >
+                            Cambiar el token
+                        </button>
+
+                        <button
+                            v-else-if="!cuenta.connected"
                             :disabled="!cuenta.can_connect || working === cuenta.channel"
                             @click="connect(cuenta.channel)"
                             class="flex items-center justify-center gap-2 text-sm font-bold px-5 py-2.5 rounded-xl border-2 border-primary/20 text-primary/70 transition-all hover:bg-primary hover:text-white hover:border-primary disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-primary/70 disabled:hover:border-primary/20 cursor-pointer"

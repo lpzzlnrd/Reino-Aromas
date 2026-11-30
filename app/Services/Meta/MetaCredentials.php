@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\Meta;
 
+use App\Models\MetaToken;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
+use Throwable;
 
 /**
  * Puerta de entrada a las credenciales de Meta.
@@ -53,6 +56,16 @@ class MetaCredentials
     ];
 
     /**
+     * Credenciales que el CRM guarda y renueva solo en la tabla meta_tokens.
+     *
+     * Hoy solo el token de Instagram: dura 60 días y Meta no ofrece uno que no
+     * venza para ese producto. Ver InstagramTokenService.
+     *
+     * @var list<string>
+     */
+    private const RENOVABLES = [MetaToken::INSTAGRAM];
+
+    /**
      * Devuelve una credencial o revienta si falta.
      *
      * @param  string $clave Ruta dentro de config('services.meta'), p.ej.
@@ -61,6 +74,14 @@ class MetaCredentials
      */
     public function obtener(string $clave): string
     {
+        // El token que el CRM renovó solo gana sobre el del .env: el del .env
+        // es el que se pegó a mano hace semanas y ya puede estar vencido.
+        $guardado = $this->delAlmacen($clave);
+
+        if ($guardado !== null) {
+            return $guardado;
+        }
+
         $valor = config("services.meta.{$clave}");
 
         // Se comprueba el string vacío además de null: una variable declarada
@@ -86,9 +107,46 @@ class MetaCredentials
      */
     public function tiene(string $clave): bool
     {
+        if ($this->delAlmacen($clave) !== null) {
+            return true;
+        }
+
         $valor = config("services.meta.{$clave}");
 
         return is_string($valor) && trim($valor) !== '';
+    }
+
+    /**
+     * El token vigente que guardó el CRM, o null para caer al .env.
+     *
+     * Solo para las credenciales que se renuevan solas (ver MetaToken). El resto
+     * —ids, secrets, el token de sistema que no vence— sigue viviendo solo en el
+     * .env y no paga la consulta.
+     *
+     * Se consulta en cada llamada y NO se cachea: el worker de la cola vive días,
+     * y un token memorizado al arrancar seguiría usándose después de renovado.
+     */
+    private function delAlmacen(string $clave): ?string
+    {
+        if (! in_array($clave, self::RENOVABLES, strict: true)) {
+            return null;
+        }
+
+        try {
+            $fila = MetaToken::query()->where('name', $clave)->first();
+
+            return $fila !== null && $fila->vigente() ? $fila->access_token : null;
+        } catch (Throwable $e) {
+            // La tabla todavía no existe (deploy a medio migrar) o la APP_KEY
+            // cambió y el token cifrado ya no se puede leer. En los dos casos el
+            // .env es mejor que nada; se avisa para que no pase desapercibido.
+            Log::warning('[Meta] No se pudo leer el token guardado; se usa el del .env', [
+                'clave' => $clave,
+                'error' => $e->getMessage(),
+            ]);
+
+            return null;
+        }
     }
 
     /**

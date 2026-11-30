@@ -156,6 +156,8 @@ class InstagramAutomationService
         }
 
         if ($response->failed()) {
+            $this->vigilarToken($response->json('error'));
+
             return ['success' => false, 'error' => $response->json('error.message')];
         }
 
@@ -194,6 +196,8 @@ class InstagramAutomationService
         }
 
         if ($response->failed()) {
+            $this->vigilarToken($response->json('error'));
+
             Log::error('[Instagram] Meta rechazó la configuración', [
                 'error'  => $response->json('error'),
                 'campos' => array_keys($payload),
@@ -230,6 +234,14 @@ class InstagramAutomationService
             return ['success' => false, 'error' => $e->getMessage()];
         }
 
+        // Un token rechazado SÍ es un fallo: no se borró nada, y darlo por
+        // bueno marcaba la configuración como publicada sin haberla tocado.
+        if ($response->failed() && $response->json('error.code') === InstagramTokenService::CODIGO_TOKEN_INVALIDO) {
+            $this->vigilarToken($response->json('error'));
+
+            return ['success' => false, 'error' => $response->json('error.message')];
+        }
+
         // Borrar algo que no existe no es un fallo: el estado final es el
         // deseado igual.
         if ($response->failed()) {
@@ -259,6 +271,12 @@ class InstagramAutomationService
             ->ofKind($kind)
             ->toBase()
             ->update(['synced_at' => now()]);
+    }
+
+    /** Ver InstagramService::vigilarToken(): que el rechazo se note en el CRM. */
+    private function vigilarToken(mixed $error): void
+    {
+        app(InstagramTokenService::class)->anotarRechazo($error);
     }
 
     private function token(): ?string

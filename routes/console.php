@@ -14,6 +14,15 @@ Schedule::command('meta:facebook:sync')
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/scheduler-facebook-sync.log'));
 
+// El token de Instagram vence a los 60 días y uno vencido ya no se puede
+// renovar: hay que generar otro a mano. Dos veces al día para que un fallo
+// suelto (Meta caído, un deploy a esa hora) no cueste nada. Ver
+// InstagramTokenService.
+Schedule::command('meta:instagram:token')
+    ->twiceDaily(4, 16)
+    ->withoutOverlapping(30)
+    ->appendOutputTo(storage_path('logs/scheduler-instagram-token.log'));
+
 Schedule::command('queue:prune-batches --hours=48')
     ->dailyAt('02:10')
     ->withoutOverlapping();
