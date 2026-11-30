@@ -117,6 +117,7 @@
         response_type: 'template' as ResponseType,
         template_id: null as number | null,
         response_text: '',
+        target_menu_id: null as number | null,
         is_active: true,
     })
 
@@ -129,6 +130,7 @@
             response_type: 'template',
             template_id: null,
             response_text: '',
+            target_menu_id: null,
             is_active: true,
         }
         modalOpcion.value = true
@@ -141,6 +143,7 @@
             response_type: opcion.response_type,
             template_id: opcion.template_id,
             response_text: opcion.response_text ?? '',
+            target_menu_id: opcion.target_menu_id,
             is_active: opcion.is_active,
         }
         modalOpcion.value = true
@@ -158,14 +161,19 @@
         // Los campos del tipo que NO se eligió se mandan en null: dejarlos con
         // su valor anterior guardaría un texto que nunca se va a usar y que
         // reaparecería al cambiar de tipo.
+        const tipo = formOpcion.value.response_type
+
         const datos = {
             title: formOpcion.value.title,
-            response_type: formOpcion.value.response_type,
-            template_id: formOpcion.value.response_type === 'template'
-                ? formOpcion.value.template_id
+            response_type: tipo,
+            template_id: tipo === 'template' ? formOpcion.value.template_id : null,
+            // En WhatsApp el texto es lo que le llega escrito a la persona
+            // (opcional: vacío usa el de la configuración).
+            response_text: tipo === 'text' || tipo === 'whatsapp'
+                ? formOpcion.value.response_text || null
                 : null,
-            response_text: formOpcion.value.response_type === 'text'
-                ? formOpcion.value.response_text
+            target_menu_id: tipo === 'template' || tipo === 'text' || tipo === 'menu'
+                ? formOpcion.value.target_menu_id
                 : null,
             is_active: formOpcion.value.is_active,
         }
@@ -217,10 +225,19 @@
 
     const etiquetaRespuesta = (o: QuickReplyOption): string => {
         if (o.response_type === 'handoff') return 'Lo atiende un agente'
-        if (o.response_type === 'text') return 'Texto propio'
+        if (o.response_type === 'whatsapp') return '→ Manda a WhatsApp'
+        if (o.response_type === 'menu') return o.target_menu_name ? `→ Abre «${o.target_menu_name}»` : 'Menú sin elegir'
 
-        return o.template_name ? `Plantilla: ${o.template_name}` : 'Plantilla sin elegir'
+        const base = o.response_type === 'text'
+            ? 'Texto propio'
+            : (o.template_name ? `Plantilla: ${o.template_name}` : 'Plantilla sin elegir')
+
+        // El siguiente paso, para que se vea el flujo sin abrir cada opción.
+        return o.target_menu_name ? `${base} · luego «${o.target_menu_name}»` : base
     }
+
+    /** Menús a los que puede llevar una opción (cualquiera, incluso el mismo). */
+    const menusDestino = computed(() => menus.value.filter((m) => m.is_active))
 </script>
 
 <template>
@@ -391,7 +408,10 @@
                     <div class="rounded-2xl border border-primary/10 bg-primary/[0.03] p-4 flex flex-col gap-3">
                         <!-- El mensaje -->
                         <div class="self-start max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-bl-md bg-white border border-primary/10">
-                            <p class="text-xs text-primary leading-relaxed whitespace-pre-wrap break-words">{{ menuActual.body }}</p>
+                            <!-- Color fijo y no text-primary: la burbuja es blanca en
+                                 los dos temas (como en Instagram), y en modo oscuro
+                                 text-primary pintaba texto claro sobre blanco. -->
+                            <p class="text-xs text-neutral-800 leading-relaxed whitespace-pre-wrap break-words">{{ menuActual.body }}</p>
                         </div>
 
                         <!-- Las burbujas -->
@@ -521,8 +541,41 @@
                         >
                             <option value="template">Una plantilla</option>
                             <option value="text">Un texto que escribo acá</option>
+                            <option value="menu">Abrir otro menú de opciones</option>
+                            <option value="whatsapp">Mandarlo a WhatsApp</option>
                             <option value="handoff">Nada, lo atiende un agente</option>
                         </select>
+                    </label>
+
+                    <label v-if="formOpcion.response_type === 'menu'" class="flex flex-col gap-1">
+                        <span class="text-[11px] font-bold uppercase tracking-widest text-primary/50">
+                            Menú que se abre
+                        </span>
+                        <select
+                            v-model="formOpcion.target_menu_id"
+                            class="px-4 py-2.5 rounded-xl border border-primary/12 text-sm text-primary focus:outline-none focus:border-secondary/50 transition-colors cursor-pointer"
+                        >
+                            <option :value="null">Elige uno...</option>
+                            <option v-for="m in menusDestino" :key="m.id" :value="m.id">{{ m.name }}</option>
+                        </select>
+                    </label>
+
+                    <label v-if="formOpcion.response_type === 'whatsapp'" class="flex flex-col gap-1">
+                        <span class="text-[11px] font-bold uppercase tracking-widest text-primary/50">
+                            Lo que le llega escrito en WhatsApp (opcional)
+                        </span>
+                        <textarea
+                            v-model="formOpcion.response_text"
+                            rows="2"
+                            maxlength="500"
+                            placeholder="Hola 👋 vengo de Instagram y me interesa: {{interes}}"
+                            class="px-4 py-3 rounded-xl border border-primary/12 text-sm text-primary focus:outline-none focus:border-secondary/50 transition-colors placeholder:text-primary/25 resize-y leading-relaxed"
+                        />
+                        <span class="text-[10px] text-primary/40 leading-relaxed">
+                            <code>{{ '{' + '{interes}' + '}' }}</code> se cambia por lo último que tocó la persona
+                            (ej: «Curso Valencia»). Vacío usa el texto de la configuración de WhatsApp.
+                            Además, el caso pasa a <strong>Interesado</strong> en el tablero.
+                        </span>
                     </label>
 
                     <label v-if="formOpcion.response_type === 'template'" class="flex flex-col gap-1">
@@ -551,6 +604,28 @@
                             placeholder="Nuestros cursos van desde..."
                             class="px-4 py-3 rounded-xl border border-primary/12 text-sm text-primary focus:outline-none focus:border-secondary/50 transition-colors placeholder:text-primary/25 resize-y leading-relaxed"
                         />
+                    </label>
+
+                    <!-- El siguiente paso: sin esto la conversación muere en la
+                         respuesta y la persona tiene que escribir a mano. -->
+                    <label
+                        v-if="formOpcion.response_type === 'template' || formOpcion.response_type === 'text'"
+                        class="flex flex-col gap-1"
+                    >
+                        <span class="text-[11px] font-bold uppercase tracking-widest text-primary/50">
+                            Después, mostrar las burbujas de
+                        </span>
+                        <select
+                            v-model="formOpcion.target_menu_id"
+                            class="px-4 py-2.5 rounded-xl border border-primary/12 text-sm text-primary focus:outline-none focus:border-secondary/50 transition-colors cursor-pointer"
+                        >
+                            <option :value="null">Ninguno (la conversación termina acá)</option>
+                            <option v-for="m in menusDestino" :key="m.id" :value="m.id">{{ m.name }}</option>
+                        </select>
+                        <span class="text-[10px] text-primary/40 leading-relaxed">
+                            Van en el mismo mensaje que la respuesta, para que siga tocando
+                            (ej: «Inscribirme», «Otras sedes»).
+                        </span>
                     </label>
 
                     <label class="flex items-center gap-2 cursor-pointer">

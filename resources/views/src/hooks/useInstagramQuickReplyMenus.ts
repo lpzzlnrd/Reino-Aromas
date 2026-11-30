@@ -29,6 +29,9 @@ export type QuickReplyOption = {
     template_id: number | null
     template_name: string | null
     response_text: string | null
+    /** El menú adonde lleva: sus burbujas acompañan a la respuesta. */
+    target_menu_id: number | null
+    target_menu_name: string | null
     position: number
     is_active: boolean
     /** Veces que se tocó esta opción. Meta no da esta métrica; la lleva el CRM. */
@@ -62,6 +65,7 @@ export type OptionPayload = {
     response_type?: ResponseType
     template_id?: number | null
     response_text?: string | null
+    target_menu_id?: number | null
     position?: number
     is_active?: boolean
 }

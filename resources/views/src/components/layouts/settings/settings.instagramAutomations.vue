@@ -10,6 +10,7 @@
     import DmAutoReply from './settings.instagramDmAutoReply.vue'
     import QuickReplyMenus from './settings.instagramQuickReplyMenus.vue'
     import BotHealth from './settings.instagramBotHealth.vue'
+    import WhatsappSettings from './settings.instagramWhatsapp.vue'
     import { useModal } from '@/composables/useModal'
     import {
         useInstagramAutomations,
@@ -18,6 +19,7 @@
         type ResponseType,
     } from '@/hooks/useInstagramAutomations'
     import api from '@/lib/axios'
+    import { useInstagramQuickReplyMenus } from '@/hooks/useInstagramQuickReplyMenus'
 
     /*
      * Instagram no tiene WhatsApp Flows. Ice Breakers (preguntas frecuentes
@@ -106,7 +108,7 @@
         {
             id: 'menus',
             titulo: 'Menús de opciones',
-            cuando: 'Mensajes con burbujas para tocar. Se usan en «Cuando comentan» y «Cuando escriben».',
+            cuando: 'Mensajes con burbujas para tocar, y el WhatsApp adonde el bot manda a los interesados.',
         },
     ]
 
@@ -131,6 +133,14 @@
     /** Solo las activas: una plantilla desactivada no responde nada. */
     const plantillasDisponibles = computed(() => plantillas.value.filter((t) => t.is_active))
 
+    /*
+     * Los menús de opciones, para elegir adónde lleva cada botón. El estado del
+     * hook es compartido: lo carga la pestaña «Menús de opciones» (que siempre
+     * está montada) y un menú recién creado ahí aparece acá sin recargar.
+     */
+    const { menus: menusDeOpciones } = useInstagramQuickReplyMenus()
+    const menusDestino = computed(() => menusDeOpciones.value.filter((m) => m.is_active))
+
     // --- Modal de alta / edición ---
 
     const modalAbierto = ref(false)
@@ -145,6 +155,7 @@
         response_type: 'template' as ResponseType,
         template_id: null as number | null,
         response_text: '',
+        target_menu_id: null as number | null,
         url: '',
         is_active: true,
     })
@@ -160,6 +171,7 @@
             response_type: 'template',
             template_id: null,
             response_text: '',
+            target_menu_id: null,
             url: '',
             is_active: true,
         }
@@ -176,6 +188,7 @@
             response_type: boton.response_type,
             template_id: boton.template_id,
             response_text: boton.response_text ?? '',
+            target_menu_id: boton.target_menu_id,
             url: boton.url ?? '',
             is_active: boton.is_active,
         }
@@ -213,13 +226,17 @@
     const guardar = async (): Promise<void> => {
         guardando.value = true
 
+        const tipo = form.value.response_type
+
         const datos = {
             ...form.value,
             // El backend rechaza url en un ice_breaker; se manda null en vez de
-            // cadena vacía para que la validación de 'url' no se dispare.
-            url: form.value.kind === 'menu_item' && form.value.url !== '' ? form.value.url : null,
-            response_text: form.value.response_type === 'text' ? form.value.response_text : null,
-            template_id: form.value.response_type === 'template' ? form.value.template_id : null,
+            // cadena vacía para que la validación de 'url' no se dispare. En
+            // WhatsApp el enlace lo arma el CRM, no se escribe a mano.
+            url: form.value.kind === 'menu_item' && form.value.url !== '' && tipo !== 'whatsapp' ? form.value.url : null,
+            response_text: tipo === 'text' || tipo === 'whatsapp' ? form.value.response_text || null : null,
+            template_id: tipo === 'template' ? form.value.template_id : null,
+            target_menu_id: tipo === 'template' || tipo === 'text' || tipo === 'menu' ? form.value.target_menu_id : null,
         }
 
         const ok = editando.value !== null
@@ -256,11 +273,16 @@
     const etiquetaRespuesta = (b: InstagramAutomation): string => {
         if (b.url) return 'Abre un enlace'
 
-        return {
-            template: b.template_name !== null ? `Plantilla: ${b.template_name}` : 'Plantilla borrada',
-            text: 'Texto fijo',
-            handoff: 'Lo atiende un agente',
-        }[b.response_type]
+        if (b.response_type === 'whatsapp') return '→ Manda a WhatsApp'
+        if (b.response_type === 'menu') return b.target_menu_name ? `→ Abre «${b.target_menu_name}»` : 'Menú sin elegir'
+        if (b.response_type === 'handoff') return 'Lo atiende un agente'
+
+        const base = b.response_type === 'text'
+            ? 'Texto fijo'
+            : (b.template_name !== null ? `Plantilla: ${b.template_name}` : 'Plantilla borrada')
+
+        // El siguiente paso, para ver el flujo sin abrir cada botón.
+        return b.target_menu_name ? `${base} · luego «${b.target_menu_name}»` : base
     }
 </script>
 
@@ -540,7 +562,8 @@
 
             <!-- Menús de opciones (Quick Replies). Los usan las dos pestañas de
                  arriba; se editan acá para no repetir el editor en cada una. -->
-            <div v-show="pestana === 'menus'" class="w-full flex flex-col items-center">
+            <div v-show="pestana === 'menus'" class="w-full flex flex-col items-center gap-8">
+                <WhatsappSettings />
                 <QuickReplyMenus :plantillas="plantillas" />
             </div>
         </div>
@@ -607,8 +630,44 @@
                                 <select v-model="form.response_type" class="input-group text-sm py-2 px-3 w-full cursor-pointer">
                                     <option value="template">Una plantilla</option>
                                     <option value="text">Un texto que escribo acá</option>
+                                    <option value="menu">Abrir un menú de opciones</option>
+                                    <option value="whatsapp">Mandarlo a WhatsApp</option>
                                     <option value="handoff">Nada, lo atiende un agente</option>
                                 </select>
+                                <span
+                                    v-if="form.response_type === 'whatsapp' && form.kind === 'menu_item'"
+                                    class="text-[10px] text-primary/40 leading-relaxed"
+                                >
+                                    En el menú del chat es un enlace directo: un toque y se abre WhatsApp.
+                                </span>
+                            </label>
+
+                            <label v-if="form.response_type === 'menu'" class="flex flex-col gap-1">
+                                <span class="text-[11px] font-semibold text-primary/60">Menú que se abre</span>
+                                <select v-model="form.target_menu_id" class="input-group text-sm py-2 px-3 w-full cursor-pointer">
+                                    <option :value="null">Elige uno...</option>
+                                    <option v-for="m in menusDestino" :key="m.id" :value="m.id">{{ m.name }}</option>
+                                </select>
+                                <span v-if="menusDestino.length === 0" class="text-[10px] text-primary/40">
+                                    Todavía no hay menús: créalos en la pestaña «Menús de opciones».
+                                </span>
+                            </label>
+
+                            <label v-if="form.response_type === 'whatsapp'" class="flex flex-col gap-1">
+                                <span class="text-[11px] font-semibold text-primary/60">
+                                    Lo que le llega escrito en WhatsApp (opcional)
+                                </span>
+                                <textarea
+                                    v-model="form.response_text"
+                                    rows="2"
+                                    maxlength="500"
+                                    class="input-group text-sm py-2 px-3 w-full resize-none"
+                                    placeholder="Hola 👋 vengo de Instagram y quiero inscribirme"
+                                />
+                                <span class="text-[10px] text-primary/40 leading-relaxed">
+                                    Vacío usa el texto de la configuración de WhatsApp. El caso pasa a
+                                    <strong>Interesado</strong> en el tablero.
+                                </span>
                             </label>
 
                             <label v-if="form.response_type === 'template'" class="flex flex-col gap-1">
@@ -632,7 +691,25 @@
                                 />
                             </label>
 
-                            <label v-if="form.kind === 'menu_item'" class="flex flex-col gap-1">
+                            <!-- El siguiente paso: sin esto la persona recibe la
+                                 respuesta y no tiene nada más que tocar. -->
+                            <label
+                                v-if="form.response_type === 'template' || form.response_type === 'text'"
+                                class="flex flex-col gap-1"
+                            >
+                                <span class="text-[11px] font-semibold text-primary/60">
+                                    Después, mostrar las burbujas de
+                                </span>
+                                <select v-model="form.target_menu_id" class="input-group text-sm py-2 px-3 w-full cursor-pointer">
+                                    <option :value="null">Ninguno (la conversación termina acá)</option>
+                                    <option v-for="m in menusDestino" :key="m.id" :value="m.id">{{ m.name }}</option>
+                                </select>
+                                <span class="text-[10px] text-primary/40 leading-relaxed">
+                                    Van en el mismo mensaje que la respuesta, para que siga tocando.
+                                </span>
+                            </label>
+
+                            <label v-if="form.kind === 'menu_item' && form.response_type !== 'whatsapp'" class="flex flex-col gap-1">
                                 <span class="text-[11px] font-semibold text-primary/60">
                                     Enlace (opcional)
                                 </span>

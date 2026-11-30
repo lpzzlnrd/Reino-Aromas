@@ -14,7 +14,15 @@ import api from '@/lib/axios'
 
 export type AutomationKind = 'ice_breaker' | 'menu_item'
 
-export type ResponseType = 'template' | 'text' | 'handoff'
+/**
+ * Qué hace el bot al tocar un botón.
+ *
+ *  - template / text: responde info (y puede llevar burbujas para seguir).
+ *  - menu:     abre otro menú de opciones (encadena pasos).
+ *  - whatsapp: manda el enlace a WhatsApp con el tema ya escrito.
+ *  - handoff:  no responde; lo atiende un agente.
+ */
+export type ResponseType = 'template' | 'text' | 'menu' | 'whatsapp' | 'handoff'
 
 export type InstagramAutomation = {
     id: number
@@ -25,6 +33,9 @@ export type InstagramAutomation = {
     template_id: number | null
     template_name: string | null
     response_text: string | null
+    /** El menú adonde lleva: sus burbujas acompañan a la respuesta. */
+    target_menu_id: number | null
+    target_menu_name: string | null
     url: string | null
     position: number
     is_active: boolean
@@ -45,6 +56,7 @@ export type AutomationPayload = {
     response_type?: ResponseType
     template_id?: number | null
     response_text?: string | null
+    target_menu_id?: number | null
     url?: string | null
     position?: number
     is_active?: boolean
