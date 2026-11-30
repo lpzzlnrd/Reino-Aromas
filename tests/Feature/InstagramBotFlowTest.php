@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
-use App\Models\Conversation;
 use App\Models\InstagramAutomation;
 use App\Models\InstagramBotSetting;
 use App\Models\InstagramQuickReplyMenu;
