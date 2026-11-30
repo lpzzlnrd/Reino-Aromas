@@ -122,6 +122,7 @@ class InstagramQuickReplyMenuController extends Controller
             'response_type' => $datos['response_type'],
             'template_id'   => $datos['template_id'] ?? null,
             'response_text' => $datos['response_text'] ?? null,
+            'target_menu_id' => $datos['target_menu_id'] ?? null,
             'position'      => $datos['position'] ?? ($menu->opciones()->max('position') + 1),
             'is_active'     => $datos['is_active'] ?? true,
         ]);
@@ -189,7 +190,7 @@ class InstagramQuickReplyMenuController extends Controller
      */
     private function serializar(InstagramQuickReplyMenu $menu): array
     {
-        $menu->loadMissing('opciones.template:id,name,body,is_active');
+        $menu->loadMissing(['opciones.template:id,name,body,is_active', 'opciones.targetMenu.opciones']);
 
         return [
             'id'        => $menu->id,
@@ -220,6 +221,8 @@ class InstagramQuickReplyMenuController extends Controller
             'template_id'   => $opcion->template_id,
             'template_name' => $opcion->template?->name,
             'response_text' => $opcion->response_text,
+            'target_menu_id'   => $opcion->target_menu_id,
+            'target_menu_name' => $opcion->targetMenu?->name,
             'position'      => $opcion->position,
             'is_active'     => $opcion->is_active,
             'hits'          => $opcion->hits,

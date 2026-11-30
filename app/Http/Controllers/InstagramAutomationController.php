@@ -37,8 +37,11 @@ class InstagramAutomationController extends Controller
      */
     public function index(): JsonResponse
     {
+        // `body` va en el select: respuesta() lo lee para saber si el botón
+        // responde algo. Sin él, estaRota() daba "sin respuesta" con la
+        // plantilla activa (el mismo bug que ya mordió en dm-settings).
         $botones = InstagramAutomation::query()
-            ->with('template:id,name,city,is_active')
+            ->with(['template:id,name,city,is_active,body', 'targetMenu.opciones'])
             ->ordered()
             ->get();
 
@@ -180,6 +183,8 @@ class InstagramAutomationController extends Controller
             'template_id'   => $boton->template_id,
             'template_name' => $boton->template?->name,
             'response_text' => $boton->response_text,
+            'target_menu_id'   => $boton->target_menu_id,
+            'target_menu_name' => $boton->targetMenu?->name,
             'url'           => $boton->url,
             'position'      => $boton->position,
             'is_active'     => $boton->is_active,
@@ -187,9 +192,9 @@ class InstagramAutomationController extends Controller
             'synced_at'     => $boton->synced_at?->toIso8601String(),
             'needs_sync'    => $boton->necesitaSincronizar(),
             // Avisa del caso silencioso: el botón dice responder con una
-            // plantilla que ya no existe o está desactivada.
-            'broken'        => $boton->response_type === InstagramAutomation::RESPONSE_TEMPLATE
-                && $boton->template?->is_active !== true,
+            // plantilla que ya no existe, un menú sin opciones o un WhatsApp
+            // sin número. Un enlace del menú no responde nada: nunca está roto.
+            'broken'        => ($boton->url === null || $boton->url === '') && $boton->estaRota(),
         ];
     }
 

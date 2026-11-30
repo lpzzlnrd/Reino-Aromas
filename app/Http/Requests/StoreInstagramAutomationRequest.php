@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Models\InstagramAutomation;
+use App\Models\InstagramBotSetting;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -40,14 +41,13 @@ class StoreInstagramAutomationRequest extends FormRequest
 
             'response_type' => [
                 'sometimes',
-                Rule::in([
-                    InstagramAutomation::RESPONSE_TEMPLATE,
-                    InstagramAutomation::RESPONSE_TEXT,
-                    InstagramAutomation::RESPONSE_HANDOFF,
-                ]),
+                Rule::in(InstagramAutomation::tiposDeRespuesta()),
             ],
 
             'template_id'   => ['nullable', 'integer', 'exists:templates,id'],
+            // El menú adonde lleva el botón: sus burbujas acompañan a la
+            // respuesta, o son la respuesta en el tipo 'menu'.
+            'target_menu_id' => ['nullable', 'integer', 'exists:instagram_quick_reply_menus,id'],
             'response_text' => ['nullable', 'string', 'max:900'],
             'url'           => ['nullable', 'url', 'max:500'],
             'position'      => ['sometimes', 'integer', 'min:0', 'max:99'],
@@ -69,6 +69,20 @@ class StoreInstagramAutomationRequest extends FormRequest
 
             if ($tipo === InstagramAutomation::RESPONSE_TEXT && ! $this->filled('response_text')) {
                 $validator->errors()->add('response_text', 'Escribí el texto de la respuesta.');
+            }
+
+            // Abrir un menú sin decir cuál dejaría el botón mudo.
+            if ($tipo === InstagramAutomation::RESPONSE_MENU && ! $this->filled('target_menu_id')) {
+                $validator->errors()->add('target_menu_id', 'Elige qué menú se abre al tocarlo.');
+            }
+
+            // Sin número no hay enlace que mandar: mejor avisarlo al guardar
+            // que descubrirlo cuando un cliente interesado toque el botón.
+            if ($tipo === InstagramAutomation::RESPONSE_WHATSAPP && ! InstagramBotSetting::actual()->whatsappListo()) {
+                $validator->errors()->add(
+                    'response_type',
+                    'Primero configura el número de WhatsApp en «Menús de opciones».',
+                );
             }
 
             // Meta rechaza el quinto Ice Breaker. Se corta acá para que el

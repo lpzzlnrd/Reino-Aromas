@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Models\InstagramAutomation;
+use App\Models\InstagramBotSetting;
 use App\Models\InstagramQuickReplyMenu;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -27,14 +28,13 @@ class StoreQuickReplyOptionRequest extends FormRequest
 
             'response_type' => [
                 $this->isMethod('POST') ? 'required' : 'sometimes',
-                Rule::in([
-                    InstagramAutomation::RESPONSE_TEMPLATE,
-                    InstagramAutomation::RESPONSE_TEXT,
-                    InstagramAutomation::RESPONSE_HANDOFF,
-                ]),
+                Rule::in(InstagramAutomation::tiposDeRespuesta()),
             ],
 
             'template_id'   => ['nullable', 'integer', 'exists:templates,id'],
+            // El menú adonde lleva el botón: sus burbujas acompañan a la
+            // respuesta, o son la respuesta en el tipo 'menu'.
+            'target_menu_id' => ['nullable', 'integer', 'exists:instagram_quick_reply_menus,id'],
             'response_text' => ['nullable', 'string', 'max:900'],
             'position'      => ['sometimes', 'integer', 'min:0', 'max:99'],
             'is_active'     => ['sometimes', 'boolean'],
@@ -55,6 +55,20 @@ class StoreQuickReplyOptionRequest extends FormRequest
 
             if ($tipo === InstagramAutomation::RESPONSE_TEXT && ! $this->filled('response_text')) {
                 $validator->errors()->add('response_text', 'Escribe el texto con el que se va a responder.');
+            }
+
+            // Abrir un menú sin decir cuál dejaría el botón mudo.
+            if ($tipo === InstagramAutomation::RESPONSE_MENU && ! $this->filled('target_menu_id')) {
+                $validator->errors()->add('target_menu_id', 'Elige qué menú se abre al tocarlo.');
+            }
+
+            // Sin número no hay enlace que mandar: mejor avisarlo al guardar
+            // que descubrirlo cuando un cliente interesado toque el botón.
+            if ($tipo === InstagramAutomation::RESPONSE_WHATSAPP && ! InstagramBotSetting::actual()->whatsappListo()) {
+                $validator->errors()->add(
+                    'response_type',
+                    'Primero configura el número de WhatsApp en «Menús de opciones».',
+                );
             }
 
             // El tope de 13 lo impone Meta y es duro: la burbuja 14 hace que se

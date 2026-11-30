@@ -33,6 +33,15 @@ class InstagramAutomation extends Model
     public const RESPONSE_TEXT     = 'text';
     public const RESPONSE_HANDOFF  = 'handoff';
 
+    /** Responde abriendo un menú de opciones: su mensaje y sus burbujas. */
+    public const RESPONSE_MENU = 'menu';
+
+    /**
+     * Responde con el enlace a WhatsApp, con el tema ya escrito, y marca el
+     * caso como interesado. Es la salida del flujo: donde el negocio cierra.
+     */
+    public const RESPONSE_WHATSAPP = 'whatsapp';
+
     /**
      * Límites que impone Meta. Se validan en el Request, pero viven acá para
      * que la UI los muestre y no haya dos sitios inventando el mismo número.
@@ -52,6 +61,7 @@ class InstagramAutomation extends Model
         'response_type',
         'template_id',
         'response_text',
+        'target_menu_id',
         'url',
         'position',
         'is_active',
@@ -70,6 +80,32 @@ class InstagramAutomation extends Model
     public function template(): BelongsTo
     {
         return $this->belongsTo(Template::class);
+    }
+
+    /**
+     * Todos los tipos de respuesta, para validar.
+     *
+     * @return list<string>
+     */
+    public static function tiposDeRespuesta(): array
+    {
+        return [
+            self::RESPONSE_TEMPLATE,
+            self::RESPONSE_TEXT,
+            self::RESPONSE_MENU,
+            self::RESPONSE_WHATSAPP,
+            self::RESPONSE_HANDOFF,
+        ];
+    }
+
+    /**
+     * El menú adonde LLEVA el botón: sus burbujas acompañan a la respuesta, o
+     * son la respuesta en el tipo 'menu'. No confundir con menuGroup(), que es
+     * el menú al que PERTENECE una opción.
+     */
+    public function targetMenu(): BelongsTo
+    {
+        return $this->belongsTo(InstagramQuickReplyMenu::class, 'target_menu_id');
     }
 
     /** El menú al que pertenece, si es una opción de menú. */
@@ -121,8 +157,37 @@ class InstagramAutomation extends Model
             self::RESPONSE_TEMPLATE => $this->template?->is_active === true
                 ? $this->template->body
                 : null,
+            // El mensaje del menú; sin burbujas no sirve, se trata como roto.
+            self::RESPONSE_MENU => $this->targetMenu?->estaCompleto() === true
+                ? $this->targetMenu->body
+                : null,
+            // El texto real lo arma InstagramBotSetting::mensaje() con el tema
+            // que tocó la persona. Acá solo importa que haya un número.
+            self::RESPONSE_WHATSAPP => InstagramBotSetting::actual()->whatsappListo()
+                ? InstagramBotSetting::actual()->whatsapp_intro
+                : null,
             default => null,
         };
+    }
+
+    /**
+     * Las burbujas que acompañan a la respuesta, listas para Meta.
+     *
+     * Es lo que encadena el flujo: la persona toca "Curso Valencia", recibe la
+     * info Y las opciones para seguir ("Inscribirme", "Otras sedes"), en vez de
+     * quedarse con un texto y tener que escribir a mano.
+     *
+     * @return list<array{content_type: string, title: string, payload: string}>
+     */
+    public function burbujasDeSeguimiento(): array
+    {
+        if (! in_array($this->response_type, [self::RESPONSE_TEMPLATE, self::RESPONSE_TEXT, self::RESPONSE_MENU], strict: true)) {
+            return [];
+        }
+
+        $menu = $this->targetMenu;
+
+        return $menu !== null && $menu->estaCompleto() ? $menu->opcionesParaMeta() : [];
     }
 
     /**
@@ -136,6 +201,6 @@ class InstagramAutomation extends Model
     public function estaRota(): bool
     {
         return $this->response_type !== self::RESPONSE_HANDOFF
-            && ($this->respuesta() === null || trim($this->respuesta()) === '');
+            && ($this->respuesta() === null || trim((string) $this->respuesta()) === '');
     }
 }
