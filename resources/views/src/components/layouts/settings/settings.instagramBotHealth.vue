@@ -182,6 +182,18 @@
 
         <!-- Avisos que no apagan el bot pero piden atención -->
         <div
+            v-if="token && !caido && token.failing"
+            class="px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2.5"
+        >
+            <Info class="text-amber-500 shrink-0 mt-0.5" />
+            <p class="text-xs text-amber-900 leading-relaxed">
+                <span class="font-bold">{{ token.failures?.last_hour }} envíos fallaron en la última hora</span>
+                ({{ token.failures?.today }} hoy). El token funciona, así que la causa es otra: revisa
+                los «últimos intentos» de Cuando escriben y Cuando comentan para ver qué dice Meta.
+            </p>
+        </div>
+
+        <div
             v-if="token && !caido && token.status === 'expiring'"
             class="px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2.5"
         >

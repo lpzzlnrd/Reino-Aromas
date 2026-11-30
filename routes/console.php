@@ -23,6 +23,13 @@ Schedule::command('meta:instagram:token')
     ->withoutOverlapping(30)
     ->appendOutputTo(storage_path('logs/scheduler-instagram-token.log'));
 
+// Cierra las ventanas de 24 h vencidas y avisa de los clientes que esperan
+// respuesta (a los 15 min y cuando la ventana está por cerrar). Ver
+// ConversationsWatchCommand.
+Schedule::command('crm:vigilar-conversaciones')
+    ->everyFiveMinutes()
+    ->withoutOverlapping(10);
+
 Schedule::command('queue:prune-batches --hours=48')
     ->dailyAt('02:10')
     ->withoutOverlapping();

@@ -23,6 +23,8 @@ class Conversation extends Model
         'last_message_at'    => 'datetime',
         'within_24h_window'  => 'boolean',
         'flow_sent_at'       => 'datetime',
+        'awaiting_alert_level' => 'integer',
+        'awaiting_alerted_at'  => 'datetime',
     ];
 
     /**

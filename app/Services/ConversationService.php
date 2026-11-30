@@ -40,7 +40,12 @@ class ConversationService
      */
     public function refreshWindowStatus(Conversation $conversation): void
     {
+        // reorder(): messages() ya ordena ASCENDENTE y un latest() encima
+        // quedaba en segundo lugar. Se tomaba el entrante MÁS VIEJO, así que a
+        // un cliente que volvía días después se le marcaba la ventana como
+        // cerrada justo cuando acababa de escribir.
         $lastInbound = $conversation->messages()
+            ->reorder()
             ->where('direction', 'inbound')
             ->latest('created_at')
             ->first();

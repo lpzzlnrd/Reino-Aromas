@@ -566,4 +566,88 @@ class InstagramDmAutoReplyTest extends TestCase
                 'recent',
             ]);
     }
+
+    // -----------------------------------------------------------------
+    // "Primero" = todavia nadie le respondio (no "su primer mensaje")
+    // -----------------------------------------------------------------
+
+    /** 1 de cada 4 conversaciones empieza compartiendo un post del negocio. */
+    public function test_responde_a_quien_empieza_compartiendo_una_publicacion(): void
+    {
+        $this->metaResponde();
+        $this->activarConTexto();
+
+        $this->procesar($this->webhook([
+            'text'        => null,
+            'attachments' => [['type' => 'share', 'payload' => ['url' => 'https://www.instagram.com/p/abc/']]],
+        ]));
+
+        $this->assertCount(1, $this->salientes());
+    }
+
+    /** Una foto sola no se responde, pero el texto que sigue si: nadie le habia respondido. */
+    public function test_si_empieza_con_una_foto_responde_al_texto_que_sigue(): void
+    {
+        $this->metaResponde();
+        $this->activarConTexto();
+
+        $this->procesar($this->webhook([
+            'text'        => null,
+            'attachments' => [['type' => 'image', 'payload' => ['url' => 'https://cdn.example/foto.jpg']]],
+        ]));
+        $this->assertCount(0, $this->salientes());
+
+        $this->procesar($this->webhook(['text' => 'cuanto cuesta?']));
+        $this->assertCount(1, $this->salientes());
+    }
+
+    /** Quien llego por un comentario ya recibio el menu: no se le repite. */
+    public function test_no_repite_el_menu_a_quien_ya_recibio_respuesta(): void
+    {
+        $this->metaResponde();
+        $this->activarConTexto();
+
+        $conversacion = $this->conversacionCon(Message::STATUS_SENT);
+
+        $this->procesar($this->webhook(['text' => 'hola, info']));
+
+        $this->assertSame(1, $conversacion->messages()->where('direction', Message::DIRECTION_OUTBOUND)->count());
+    }
+
+    /** Un envio que fallo (como en el apagon de noviembre) no cuenta como respuesta. */
+    public function test_si_la_respuesta_anterior_fallo_vuelve_a_responder(): void
+    {
+        $this->metaResponde();
+        $this->activarConTexto();
+
+        $conversacion = $this->conversacionCon(Message::STATUS_FAILED);
+
+        $this->procesar($this->webhook(['text' => 'hola, info']));
+
+        $this->assertSame(2, $conversacion->messages()->where('direction', Message::DIRECTION_OUTBOUND)->count());
+    }
+
+    /** Una conversacion existente con un saliente en el estado dado. */
+    private function conversacionCon(string $estadoDelSaliente): \App\Models\Conversation
+    {
+        $contacto = Contact::create([
+            'channel'      => 'instagram',
+            'channel_id'   => '9988776655',
+            'display_name' => 'clienta.nueva',
+            'first_seen_at' => now(),
+            'last_seen_at'  => now(),
+        ]);
+
+        $conversacion = $contacto->conversations()->create(['status' => 'open', 'within_24h_window' => true]);
+
+        $conversacion->messages()->create([
+            'direction' => Message::DIRECTION_OUTBOUND,
+            'channel'   => 'instagram',
+            'type'      => Message::TYPE_TEXT,
+            'body'      => 'Menu por comentario',
+            'status'    => $estadoDelSaliente,
+        ]);
+
+        return $conversacion;
+    }
 }

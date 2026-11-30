@@ -1,5 +1,6 @@
 <script setup lang="ts">
     import { onMounted, ref, watch } from 'vue'
+    import { useRoute } from 'vue-router'
     import { useCaseStatus } from '@/hooks/caseStatus.ts'
     import { useInbox, type ChatSummary } from '@/hooks/useInbox'
     import { useRealtime } from '@/hooks/useRealtime'
@@ -97,7 +98,7 @@
     )
 
     watch(
-        () => [filters.value.case, filters.value.channel, filters.value.mine],
+        () => [filters.value.case, filters.value.channel, filters.value.mine, filters.value.awaiting],
         () => loadChats(),
     )
 
@@ -136,9 +137,33 @@
             ? name.split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase()
             : '?'
 
+    /**
+     * Cuánto lleva esperando, en corto: "12 min", "3 h", "2 d".
+     *
+     * Rojo mientras su ventana de 24 h sigue abierta (todavía se le puede
+     * responder); gris cuando ya pasó.
+     */
+    const espera = (desde: string | null): { texto: string; urgente: boolean } | null => {
+        if (!desde) return null
+
+        const minutos = Math.max(0, Math.floor((Date.now() - new Date(desde).getTime()) / 60000))
+        const texto = minutos < 60
+            ? `${minutos} min`
+            : minutos < 1440 ? `${Math.floor(minutos / 60)} h` : `${Math.floor(minutos / 1440)} d`
+
+        return { texto, urgente: minutos < 1440 }
+    }
+
+    // Un aviso de "cliente sin respuesta" lleva a /app/messages?chat=ID: se abre
+    // ese chat directo, sin buscarlo en la lista.
+    const route = useRoute()
+
     onMounted(() => {
         loadChats()
         loadCounts()
+
+        const pedido = Number(route.query.chat)
+        if (Number.isInteger(pedido) && pedido > 0) void openChat(pedido)
 
         // Canal compartido: los agentes ven la misma bandeja, así que un chat
         // nuevo tiene que aparecerles a todos.
@@ -228,10 +253,17 @@
 
             <!-- Solo los míos -->
             <div class="flex items-center justify-between">
-                <label class="flex items-center gap-1.5 cursor-pointer select-none">
-                    <input v-model="filters.mine" type="checkbox" class="accent-primary cursor-pointer">
-                    <span class="text-[10px] font-bold uppercase tracking-widest text-primary/50">Asignados a mí</span>
-                </label>
+                <div class="flex items-center gap-3">
+                    <label class="flex items-center gap-1.5 cursor-pointer select-none">
+                        <input v-model="filters.mine" type="checkbox" class="accent-primary cursor-pointer">
+                        <span class="text-[10px] font-bold uppercase tracking-widest text-primary/50">Asignados a mí</span>
+                    </label>
+                    <!-- La lista de trabajo: a quién le debemos una respuesta. -->
+                    <label class="flex items-center gap-1.5 cursor-pointer select-none">
+                        <input v-model="filters.awaiting" type="checkbox" class="accent-primary cursor-pointer">
+                        <span class="text-[10px] font-bold uppercase tracking-widest text-primary/50">Sin responder</span>
+                    </label>
+                </div>
 
                 <div class="flex items-center gap-2">
                     <!-- Avisos de mensaje entrante.
@@ -391,9 +423,15 @@
                             v-if="chat.channel"
                             :class="[channelClass(chat.channel), 'text-xs shrink-0']"
                         />
-                        <span class="text-xs text-primary/50 truncate">
+                        <span class="text-xs text-primary/50 truncate flex-1">
                             {{ chat.last_message || 'Sin mensajes' }}
                         </span>
+                        <span
+                            v-if="espera(chat.awaiting_since)"
+                            :title="espera(chat.awaiting_since)?.urgente ? 'Espera respuesta: su ventana de 24 h sigue abierta' : 'Espera respuesta desde hace más de 24 h'"
+                            class="text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0"
+                            :class="espera(chat.awaiting_since)?.urgente ? 'bg-red-100 text-red-700' : 'bg-primary/8 text-primary/45'"
+                        >{{ espera(chat.awaiting_since)?.texto }}</span>
                     </div>
                 </div>
             </button>

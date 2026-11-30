@@ -234,6 +234,32 @@ class InstagramBotFlowTest extends TestCase
         $this->assertStringContainsString(rawurlencode('me interesa: Curso Valencia'), $enlace->body);
     }
 
+    /** Con varios temas tocados, va el ÚLTIMO (la relación ordena ascendente). */
+    public function test_whatsapp_lleva_el_ultimo_tema_tocado_no_el_primero(): void
+    {
+        // Un mid distinto por envío: aquí salen dos menús con burbujas y
+        // external_id es único (Meta nunca repite un mid).
+        Http::fake([
+            'graph.instagram.com/*/messages' => fn () => Http::response(['message_id' => 'mid.' . uniqid()], 200),
+            'graph.instagram.com/*'          => Http::response(['username' => 'clienta'], 200),
+        ]);
+        ['principal' => $principal, 'seguir' => $seguir] = $this->flujo();
+        $this->opcion($principal, 'Curso Caracas', 'QR_CARACAS', ['target_menu_id' => $seguir->id]);
+
+        // Minutos de diferencia, como en la vida real: en el mismo segundo el
+        // desempate por id escondía el bug del orden ascendente.
+        $this->procesar($this->toque('QR_VALENCIA', 'Curso Valencia', 'mid.1'));
+        $this->travel(2)->minutes();
+        $this->procesar($this->toque('QR_CARACAS', 'Curso Caracas', 'mid.2'));
+        $this->travel(2)->minutes();
+
+        Queue::fake();
+        $this->procesar($this->toque('QR_INSCRIBIRME', 'Inscribirme', 'mid.3'));
+
+        $enlace = Message::query()->where('direction', Message::DIRECTION_OUTBOUND)->latest('id')->first();
+        $this->assertStringContainsString(rawurlencode('me interesa: Curso Caracas'), $enlace->body);
+    }
+
     public function test_whatsapp_sin_tema_previo_usa_el_texto_generico(): void
     {
         Queue::fake();
