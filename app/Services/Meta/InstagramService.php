@@ -5,6 +5,7 @@ namespace App\Services\Meta;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\InstagramAutomation;
+use App\Models\InstagramBotSetting;
 use App\Models\InstagramQuickReplyMenu;
 use App\Models\Message;
 use App\Models\Ticket;
@@ -288,7 +289,7 @@ class InstagramService
         // postbacks reales: Meta no manda un mid, y la columna es unique -- dos
         // postbacks con external_id vacio chocarian. Las burbujas de un menu
         // si traen el mid del mensaje, que es lo que da la idempotencia.
-        Message::create([
+        $entrante = Message::create([
             'conversation_id' => $conversation->id,
             'sender_user_id'  => null,
             'direction'       => 'inbound',
@@ -309,6 +310,13 @@ class InstagramService
         }
 
         $automatizacion->increment('hits');
+
+        // La salida del flujo: el enlace a WhatsApp con el tema ya escrito.
+        if ($automatizacion->response_type === InstagramAutomation::RESPONSE_WHATSAPP) {
+            $this->derivarAWhatsApp($conversation, $automatizacion, $entrante);
+
+            return;
+        }
 
         $respuesta = $automatizacion->respuesta();
 
@@ -332,9 +340,161 @@ class InstagramService
             $templates->valoresPara($conversation->contact, $conversation->ticket),
         );
 
+        // Con burbujas para seguir, la respuesta y las opciones van en el MISMO
+        // mensaje: es lo que mantiene a la persona dentro del flujo en vez de
+        // dejarla con un texto y nada que tocar.
+        $burbujas = $automatizacion->burbujasDeSeguimiento();
+
+        if ($burbujas !== []) {
+            $this->enviarConBurbujas($conversation, $senderId, $respuesta, $burbujas);
+            $automatizacion->targetMenu?->increment('sends');
+
+            return;
+        }
+
         // Se encola por el servicio comun para que el mensaje quede persistido
         // como 'pending' y visible en el chat aunque la cola este caida.
         $this->outbound->queueTextMessage($conversation, $respuesta);
+    }
+
+    /**
+     * Manda un texto con burbujas y lo deja registrado en el chat.
+     *
+     * Va directo a la API y no por la cola: OutboundMessageService solo sabe
+     * encolar texto, y las burbujas viajan en el mismo mensaje (igual que en
+     * InstagramDmAutoReplyService::enviarMenu()). Se registra aunque falle,
+     * para que el agente vea en el chat qué se intentó y por qué no salió.
+     *
+     * @param list<array{content_type: string, title: string, payload: string}> $burbujas
+     */
+    private function enviarConBurbujas(Conversation $conversation, string $igsid, string $texto, array $burbujas): void
+    {
+        $resultado = $this->sendQuickReplies($igsid, $texto, $burbujas);
+        $ok = (bool) ($resultado['success'] ?? false);
+
+        $error = $resultado['error'] ?? null;
+        $motivo = is_array($error) && is_string($error['message'] ?? null)
+            ? $error['message']
+            : (is_string($error) ? $error : 'Meta rechazó el envío');
+
+        $conversation->messages()->create([
+            'direction'     => Message::DIRECTION_OUTBOUND,
+            'channel'       => 'instagram',
+            'type'          => Message::TYPE_TEXT,
+            'body'          => $texto,
+            'status'        => $ok ? Message::STATUS_SENT : Message::STATUS_FAILED,
+            'failed_reason' => $ok ? null : mb_substr($motivo, 0, 1000),
+            'external_id'   => $ok && is_string($resultado['message_id'] ?? null) ? $resultado['message_id'] : null,
+            'sent_at'       => $ok ? now() : null,
+        ]);
+    }
+
+    /**
+     * Manda el enlace a WhatsApp y marca el caso como interesado.
+     *
+     * El texto que le aparece escrito a la persona al abrir WhatsApp lleva el
+     * tema que tocó antes (me interesa: Curso Valencia): así quien atiende el
+     * WhatsApp sabe de qué viene sin preguntar, y la persona no tiene que
+     * explicarlo de nuevo.
+     */
+    private function derivarAWhatsApp(Conversation $conversation, InstagramAutomation $boton, Message $entrante): void
+    {
+        $config = InstagramBotSetting::actual();
+
+        if (! $config->whatsappListo()) {
+            Log::warning('[Instagram] Botón de WhatsApp sin número configurado; queda para un agente', [
+                'payload' => $boton->payload,
+            ]);
+
+            return;
+        }
+
+        $interes = $this->ultimoInteres($conversation, $entrante);
+
+        $this->outbound->queueTextMessage($conversation, $config->mensaje($boton->response_text, $interes));
+
+        $this->marcarInteresado($conversation, $interes);
+    }
+
+    /**
+     * El último tema que tocó la persona antes de pedir WhatsApp.
+     *
+     * Se busca hacia atrás el último botón que respondía información (una
+     * plantilla o un texto): Curso Valencia, Que incluye. Los que solo
+     * navegan (Otras sedes) o derivan no dicen nada del interés.
+     */
+    private function ultimoInteres(Conversation $conversation, Message $entrante): ?string
+    {
+        $anteriores = $conversation->messages()
+            ->where('direction', Message::DIRECTION_INBOUND)
+            ->where('id', '<', $entrante->id)
+            ->whereNotNull('meta_payload')
+            ->latest('id')
+            ->limit(15)
+            ->get();
+
+        foreach ($anteriores as $mensaje) {
+            $payload = is_array($mensaje->meta_payload) ? ($mensaje->meta_payload['payload'] ?? null) : null;
+
+            if (! is_string($payload) || $payload === '') {
+                continue;
+            }
+
+            $boton = InstagramAutomation::query()->where('payload', $payload)->first();
+
+            if ($boton !== null && in_array($boton->response_type, [
+                InstagramAutomation::RESPONSE_TEMPLATE,
+                InstagramAutomation::RESPONSE_TEXT,
+            ], strict: true)) {
+                return $boton->title;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Pasa el caso a Interesado en el tablero, si todavía era Nuevo.
+     *
+     * Solo desde Nuevo: alguien que ya está Reservado o En seguimiento no
+     * puede retroceder porque volvió a tocar el botón. Nunca lanza: el enlace
+     * ya salió, y un fallo acá (el broadcast del tablero, por ejemplo) no puede
+     * convertirse en un reintento de Meta que duplique el mensaje.
+     */
+    private function marcarInteresado(Conversation $conversation, ?string $interes): void
+    {
+        try {
+            $ticket = $conversation->ticket()->first();
+
+            if ($ticket === null) {
+                return;
+            }
+
+            $extra = $interes !== null && trim((string) $ticket->course_interest) === ''
+                ? ['course_interest' => mb_substr($interes, 0, 120)]
+                : [];
+
+            if ($ticket->status !== Ticket::STATUS_NUEVO) {
+                if ($extra !== []) {
+                    $ticket->update($extra);
+                }
+
+                return;
+            }
+
+            $this->ticketService->qualifyAutomatically(
+                $ticket,
+                Ticket::STATUS_INTERESADO,
+                (string) $ticket->priority,
+                'instagram_whatsapp',
+                $extra,
+            );
+        } catch (\Throwable $e) {
+            Log::warning('[Instagram] No se pudo marcar el caso como interesado', [
+                'conversation_id' => $conversation->id,
+                'error'           => $e->getMessage(),
+            ]);
+        }
     }
 
     /**

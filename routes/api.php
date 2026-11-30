@@ -16,6 +16,7 @@ use App\Http\Controllers\ReportController;
 use App\Http\Controllers\TagController;
 use App\Http\Controllers\InstagramAutomationController;
 use App\Http\Controllers\InstagramCommentSettingController;
+use App\Http\Controllers\InstagramBotSettingController;
 use App\Http\Controllers\InstagramDmSettingController;
 use App\Http\Controllers\InstagramQuickReplyMenuController;
 use App\Http\Controllers\InstagramTokenController;
@@ -246,6 +247,12 @@ Route::middleware(['auth:sanctum'])->group(function (): void {
     | ese token se escribe a los clientes en nombre del negocio.
     |-------------------------------------------------------------------------
     */
+    // Adónde manda el bot a los interesados (el WhatsApp del negocio).
+    Route::prefix('instagram/bot-settings')->name('api.instagram.bot-settings.')->group(function (): void {
+        Route::get('/', [InstagramBotSettingController::class, 'show'])->name('show');
+        Route::patch('/', [InstagramBotSettingController::class, 'update'])->name('update');
+    });
+
     Route::prefix('instagram/token')->name('api.instagram.token.')->group(function (): void {
         Route::get('/', [InstagramTokenController::class, 'show'])->name('show');
         Route::post('/verify', [InstagramTokenController::class, 'verify'])->name('verify');

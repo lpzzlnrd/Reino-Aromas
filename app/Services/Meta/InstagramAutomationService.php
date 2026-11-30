@@ -3,6 +3,7 @@
 namespace App\Services\Meta;
 
 use App\Models\InstagramAutomation;
+use App\Models\InstagramBotSetting;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -100,6 +101,19 @@ class InstagramAutomationService
                 // (sí en Messenger). Se manda en false por claridad.
                 'composer_input_disabled' => false,
                 'call_to_actions'         => $items->map(function (InstagramAutomation $i): array {
+                    // En el menú fijo, "WhatsApp" es un enlace directo: un
+                    // toque y se abre el chat, sin pasar por un mensaje
+                    // intermedio. Los ice breakers no admiten enlaces, por eso
+                    // allá se responde con un mensaje que lo lleva.
+                    if ($i->response_type === InstagramAutomation::RESPONSE_WHATSAPP
+                        && InstagramBotSetting::actual()->whatsappListo()) {
+                        return [
+                            'type'  => 'web_url',
+                            'title' => $i->title,
+                            'url'   => InstagramBotSetting::actual()->enlace($i->response_text),
+                        ];
+                    }
+
                     // Un item con url es un enlace; sin url, un postback que
                     // llega al webhook.
                     if ($i->url !== null && $i->url !== '') {
@@ -161,8 +175,17 @@ class InstagramAutomationService
             return ['success' => false, 'error' => $response->json('error.message')];
         }
 
-        // Meta devuelve los campos dentro de un array `data` con un elemento.
-        $data = $response->json('data.0', []);
+        // Meta devuelve los campos dentro de `data`, pero no siempre en UN
+        // elemento: puede mandar cada campo en el suyo. Leer solo data.0 hacía
+        // que la vista dijera "no hay ice breakers" con los ice breakers
+        // publicados y funcionando. Se juntan todos los elementos.
+        $data = [];
+
+        foreach ((array) $response->json('data', []) as $elemento) {
+            if (is_array($elemento)) {
+                $data = array_merge($data, $elemento);
+            }
+        }
 
         return [
             'success'         => true,
