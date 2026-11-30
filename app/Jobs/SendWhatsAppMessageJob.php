@@ -58,14 +58,26 @@ class SendWhatsAppMessageJob implements ShouldQueue
             return;
         }
 
-        $text = $message->body;
-        if ($text === null || $text === '') {
-            $this->markFailed($message, 'El cuerpo del mensaje está vacío.');
+        // Plantilla aprobada (fuera de la ventana de 24 h): viaja el nombre y
+        // los parámetros, no el texto.
+        $plantilla = is_array($message->meta_payload) ? ($message->meta_payload['template'] ?? null) : null;
 
-            return;
+        if ($message->type === Message::TYPE_TEMPLATE && is_array($plantilla) && is_string($plantilla['name'] ?? null)) {
+            $result = $whatsAppService->sendTemplate(
+                $recipient,
+                $plantilla['name'],
+                array_map('strval', (array) ($plantilla['params'] ?? [])),
+            );
+        } else {
+            $text = $message->body;
+            if ($text === null || $text === '') {
+                $this->markFailed($message, 'El cuerpo del mensaje está vacío.');
+
+                return;
+            }
+
+            $result = $whatsAppService->sendMessage($recipient, $text);
         }
-
-        $result = $whatsAppService->sendMessage($recipient, $text);
 
         // Se lanza excepción en vez de marcar failed y volver: sin throw la
         // cola considera el Job exitoso y $tries nunca reintenta.
@@ -79,6 +91,8 @@ class SendWhatsAppMessageJob implements ShouldQueue
 
         $message->forceFill([
             'external_id'   => (string) ($result['message_id'] ?? $message->external_id),
+            // El meta_payload de una plantilla guarda su nombre y parámetros: no
+            // se pisa (un reintento los necesita).
             'meta_payload'  => $result['payload'] ?? $message->meta_payload,
             'status'        => Message::STATUS_SENT,
             'sent_at'       => $message->sent_at ?? now(),

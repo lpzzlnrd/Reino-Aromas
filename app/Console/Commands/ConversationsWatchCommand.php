@@ -47,7 +47,11 @@ class ConversationsWatchCommand extends Command
         $cerradas = $this->cerrarVentanasVencidas();
         $avisos   = $this->avisarEsperas();
 
-        $this->info("Ventanas cerradas: {$cerradas}. Avisos: {$avisos}.");
+        // El recordatorio a quien recibió la info y no contestó, antes de que
+        // se cierre su ventana. Apagado salvo que el negocio lo encienda.
+        $seguimientos = app(\App\Services\Meta\InstagramFollowUpService::class)->enviarPendientes();
+
+        $this->info("Ventanas cerradas: {$cerradas}. Avisos: {$avisos}. Seguimientos: {$seguimientos}.");
 
         return self::SUCCESS;
     }

@@ -491,11 +491,25 @@ class InstagramService
      * InstagramDmAutoReplyService::enviarMenu()). Se registra aunque falle,
      * para que el agente vea en el chat qué se intentó y por qué no salió.
      *
+     * Sin burbujas manda texto simple: un mensaje con quick_replies vacío
+     * Meta lo rechaza.
+     *
+     * Público: también lo usa el seguimiento automático
+     * (InstagramFollowUpService), que marca su mensaje con $metaPayload.
+     *
      * @param list<array{content_type: string, title: string, payload: string}> $burbujas
+     * @param array<string, mixed>                                              $metaPayload
      */
-    private function enviarConBurbujas(Conversation $conversation, string $igsid, string $texto, array $burbujas): void
-    {
-        $resultado = $this->sendQuickReplies($igsid, $texto, $burbujas);
+    public function enviarConBurbujas(
+        Conversation $conversation,
+        string $igsid,
+        string $texto,
+        array $burbujas,
+        array $metaPayload = [],
+    ): bool {
+        $resultado = $burbujas !== []
+            ? $this->sendQuickReplies($igsid, $texto, $burbujas)
+            : $this->sendMessage($igsid, $texto);
         $ok = (bool) ($resultado['success'] ?? false);
 
         $error = $resultado['error'] ?? null;
@@ -511,8 +525,11 @@ class InstagramService
             'status'        => $ok ? Message::STATUS_SENT : Message::STATUS_FAILED,
             'failed_reason' => $ok ? null : mb_substr($motivo, 0, 1000),
             'external_id'   => $ok && is_string($resultado['message_id'] ?? null) ? $resultado['message_id'] : null,
+            'meta_payload'  => $metaPayload !== [] ? $metaPayload : null,
             'sent_at'       => $ok ? now() : null,
         ]);
+
+        return $ok;
     }
 
     /**

@@ -61,6 +61,10 @@ return [
         */
         'instagram_access_token'    => env('META_INSTAGRAM_ACCESS_TOKEN'),
         'whatsapp_phone_number_id'  => env('META_WHATSAPP_PHONE_NUMBER_ID'),
+        // Idioma de las plantillas aprobadas en WhatsApp Manager. Tiene que
+        // coincidir con el que se eligió al crearlas ("Spanish" = es); si no,
+        // Meta responde que la plantilla no existe en ese idioma.
+        'whatsapp_template_language' => env('META_WHATSAPP_TEMPLATE_LANGUAGE', 'es'),
 
         /*
         |----------------------------------------------------------------------

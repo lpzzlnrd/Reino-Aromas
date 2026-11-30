@@ -93,6 +93,50 @@ class OutboundMessageService
      *
      * @throws \RuntimeException si el mensaje no se puede reintentar.
      */
+    /**
+     * Encola una plantilla APROBADA de WhatsApp (la única forma de escribir
+     * fuera de la ventana de 24 h).
+     *
+     * El body guarda el texto ya renderizado para que el chat muestre lo que
+     * recibió el cliente; lo que viaja a Meta es el nombre y los parámetros,
+     * que van en meta_payload.
+     *
+     * @param list<string> $parametros
+     */
+    public function queueWhatsAppTemplate(
+        Conversation $conversation,
+        string $nombreEnMeta,
+        array $parametros,
+        string $textoRenderizado,
+        ?User $sender = null,
+    ): Message {
+        $contact = $conversation->contact;
+
+        if ($contact === null || $contact->channel !== 'whatsapp') {
+            throw new \RuntimeException('Las plantillas aprobadas solo existen en WhatsApp.');
+        }
+
+        $message = DB::transaction(function () use ($conversation, $contact, $nombreEnMeta, $parametros, $textoRenderizado, $sender): Message {
+            $message = $conversation->messages()->create([
+                'sender_user_id' => $sender?->id,
+                'direction'      => Message::DIRECTION_OUTBOUND,
+                'channel'        => $contact->channel,
+                'type'           => Message::TYPE_TEMPLATE,
+                'body'           => $textoRenderizado,
+                'meta_payload'   => ['template' => ['name' => $nombreEnMeta, 'params' => array_values($parametros)]],
+                'status'         => Message::STATUS_PENDING,
+            ]);
+
+            $this->conversationService->updateLastMessageAt($conversation);
+
+            return $message;
+        });
+
+        $this->jobForChannel($contact->channel)::dispatch($message->id);
+
+        return $message;
+    }
+
     public function retryFailedMessage(Message $message): Message
     {
         if ($message->direction !== Message::DIRECTION_OUTBOUND) {

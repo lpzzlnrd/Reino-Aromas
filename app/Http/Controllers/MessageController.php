@@ -95,12 +95,41 @@ class MessageController extends MetaBaseController
             ),
         );
 
+        // WhatsApp con la ventana de 24 h cerrada: solo acepta plantillas
+        // APROBADAS por Meta. Antes se mandaba el texto igual y Meta lo
+        // rechazaba, aunque el chat le dijera al agente que usara una
+        // plantilla.
+        $fueraDeVentana = $conversation->contact?->channel === 'whatsapp'
+            && ! $conversation->messages()
+                ->where('direction', 'inbound')
+                ->where('created_at', '>=', now()->subDay())
+                ->exists();
+
         try {
-            $message = $this->outboundMessages->queueTextMessage(
-                conversation: $conversation,
-                body: $body,
-                sender: $request->user(),
-            );
+            if ($fueraDeVentana) {
+                if (! is_string($template->meta_template_name) || $template->meta_template_name === '') {
+                    return $this->jsonError(
+                        'Pasaron más de 24 h desde el último mensaje del cliente: WhatsApp solo acepta '
+                        . 'plantillas aprobadas por Meta. Esta plantilla no tiene su nombre de Meta; '
+                        . 'agrégalo en Plantillas o usa una que lo tenga.',
+                        422,
+                    );
+                }
+
+                $message = $this->outboundMessages->queueWhatsAppTemplate(
+                    conversation: $conversation,
+                    nombreEnMeta: $template->meta_template_name,
+                    parametros: $this->parametrosEnOrden($template->body, $conversation, $request->user()?->name),
+                    textoRenderizado: $body,
+                    sender: $request->user(),
+                );
+            } else {
+                $message = $this->outboundMessages->queueTextMessage(
+                    conversation: $conversation,
+                    body: $body,
+                    sender: $request->user(),
+                );
+            }
         } catch (\RuntimeException $e) {
             return $this->jsonError($e->getMessage(), 422);
         }
@@ -122,6 +151,24 @@ class MessageController extends MetaBaseController
                 'created_at' => $message->created_at->toIso8601String(),
             ],
         ], 202);
+    }
+
+    /**
+     * Los valores de las variables de la plantilla, en el orden en que
+     * aparecen en su cuerpo: es el orden de {{1}}, {{2}}... en Meta.
+     *
+     * @return list<string>
+     */
+    private function parametrosEnOrden(string $cuerpo, Conversation $conversation, ?string $agente): array
+    {
+        $valores = $this->templates->valoresPara($conversation->contact, $conversation->ticket, $agente);
+
+        preg_match_all('/\{\{\s*(\w+)\s*\}\}/u', $cuerpo, $coincidencias);
+
+        return array_map(
+            fn (string $variable): string => (string) ($valores[$variable] ?? ''),
+            $coincidencias[1],
+        );
     }
 
     /**
