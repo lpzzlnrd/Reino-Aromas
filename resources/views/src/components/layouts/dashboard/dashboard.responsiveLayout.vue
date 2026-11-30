@@ -1,7 +1,8 @@
 <script setup lang="ts">
-    import { ref } from 'vue'
+    import { onBeforeUnmount, onMounted, ref } from 'vue'
     import { useRouter } from 'vue-router'
     import { useAuth } from '@/composables/useAuth'
+    import { useInstagramToken } from '@/hooks/useInstagramToken'
 
     import Logo from '../../logo.vue'
     import Home from '../../icons/icon.home.vue'
@@ -33,6 +34,29 @@
     const toggle = () => (open.value = !open.value)
 
     const goTo = (name: string) => { router.push({ name }); close() }
+
+    /*
+     * Aviso de "el bot de Instagram está apagado", visible en TODAS las
+     * pantallas. El 2026-11-02 el token se venció y nadie se enteró en cuatro
+     * semanas porque el único sitio donde se veía era un log del servidor.
+     *
+     * Vive en el sidebar (escritorio) y bajo la cabecera (móvil), no encima del
+     * <router-view>: la bandeja calcula su alto con `h-full` sobre el <main>, y
+     * meter algo ahí empujaría la barra de escritura fuera de la pantalla.
+     *
+     * Se vuelve a preguntar cada 10 minutos: el token puede caerse con el CRM
+     * abierto todo el día.
+     */
+    const { caido: instagramCaido, cargar: cargarTokenInstagram } = useInstagramToken()
+
+    let intervaloToken: number | undefined
+
+    onMounted(() => {
+        cargarTokenInstagram()
+        intervaloToken = window.setInterval(cargarTokenInstagram, 10 * 60 * 1000)
+    })
+
+    onBeforeUnmount(() => window.clearInterval(intervaloToken))
 </script>
 
 <template>
@@ -74,6 +98,18 @@
             </button>
         </header>
 
+        <!-- Bot de Instagram apagado (móvil). shrink-0: el <main> se encoge lo
+             que mide esta franja y la bandeja sigue cabiendo entera. -->
+        <button
+            v-if="instagramCaido"
+            @click="goTo('Instagram Automations')"
+            class="md:hidden shrink-0 z-40 w-full px-4 py-2 bg-red-600 text-white text-xs font-semibold text-left flex items-center gap-2 cursor-pointer"
+        >
+            <span aria-hidden="true">⚠</span>
+            <span class="flex-1">El bot de Instagram está apagado: no sale ningún mensaje.</span>
+            <span class="underline shrink-0">Arreglar</span>
+        </button>
+
         <!-- Sidebar desktop -->
         <!-- `h-full overflow-y-auto` en vez de `h-screen sticky top-0`: el raiz
              ya acota la pagina, y con el scroll mudado al <main> el sticky no
@@ -104,6 +140,18 @@
                 </button>
             </div>
 
+            <!-- Bot de Instagram apagado (escritorio) -->
+            <button
+                v-if="instagramCaido"
+                @click="goTo('Instagram Automations')"
+                class="mx-2 mb-6 px-3 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-left shadow-md shadow-red-600/20 transition-colors cursor-pointer"
+            >
+                <span class="block text-xs font-bold">⚠ Instagram apagado</span>
+                <span class="block text-[10px] leading-snug opacity-90">
+                    El bot no está enviando nada. Toca para arreglarlo.
+                </span>
+            </button>
+
             <!-- Navegación principal -->
             <nav class="flex flex-col gap-0.5 flex-1 overflow-y-auto">
                 <p class="px-3 text-[10px] font-bold text-primary/40 uppercase tracking-widest mb-2">Principal</p>
@@ -121,7 +169,10 @@
             <nav class="flex flex-col gap-0.5 mt-auto pt-4 border-t border-primary/8">
                 <p class="px-3 text-[10px] font-bold text-primary/40 uppercase tracking-widest mb-2">Sistema</p>
                 <button class="nav-item" @click="goTo('Templates')"><Comments /><span>Plantillas</span></button>
-                <button class="nav-item" @click="goTo('Instagram Automations')"><Comments /><span>Automatizar IG</span></button>
+                <button class="nav-item" @click="goTo('Instagram Automations')">
+                    <Comments /><span>Automatizar IG</span>
+                    <span v-if="instagramCaido" class="ml-auto w-2 h-2 rounded-full bg-red-500" aria-label="Necesita atención"></span>
+                </button>
                 <button class="nav-item" @click="goTo('Users')"><Users /><span>Administradores</span></button>
                 <button class="nav-item" @click="goTo('Accounts')"><User /><span>Mi Perfil</span></button>
                 <button class="nav-item" @click="goTo('Accounts')"><Gear /><span>Ajustes</span></button>

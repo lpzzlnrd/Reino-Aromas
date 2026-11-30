@@ -8,6 +8,7 @@
     import CommentDm from './settings.instagramCommentDm.vue'
     import DmAutoReply from './settings.instagramDmAutoReply.vue'
     import QuickReplyMenus from './settings.instagramQuickReplyMenus.vue'
+    import BotHealth from './settings.instagramBotHealth.vue'
     import { useModal } from '@/composables/useModal'
     import {
         useInstagramAutomations,
@@ -226,6 +227,10 @@
                     Reemplazan los primeros mensajes que hoy escribe un agente a mano.
                 </p>
             </section>
+
+            <!-- ¿El bot está funcionando? Primero que todo: si el token no
+                 sirve, nada de lo de abajo se envía. -->
+            <BotHealth />
 
             <!-- Aviso: hay cambios sin enviar a Instagram -->
             <div
