@@ -40,6 +40,10 @@ export type InstagramTokenState = {
     error_at: string | null
     /** false = el cron del servidor no está corriendo; null = no se sabe aún. */
     scheduler_ok: boolean | null
+    /** Envíos del bot que fallaron (cola, DM por comentario, menús directos). */
+    failures?: { last_hour: number; today: number }
+    /** Fallaron 5 o más en la última hora: algo anda mal aunque el token sirva. */
+    failing?: boolean
 }
 
 const token = ref<InstagramTokenState | null>(null)
@@ -52,6 +56,9 @@ const aviso = ref<string | null>(null)
 export function useInstagramToken() {
     /** El bot NO puede enviar nada: hay que actuar ya. */
     const caido = computed(() => token.value !== null && !token.value.healthy)
+
+    /** El token sirve pero los envíos están fallando (permiso, límite, Meta). */
+    const fallando = computed(() => token.value !== null && token.value.healthy && token.value.failing === true)
 
     const cargar = async (): Promise<void> => {
         cargando.value = true
@@ -114,6 +121,7 @@ export function useInstagramToken() {
     return {
         token,
         caido,
+        fallando,
         cargando,
         verificando,
         guardando,

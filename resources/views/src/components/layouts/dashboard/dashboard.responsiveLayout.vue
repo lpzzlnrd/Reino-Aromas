@@ -3,6 +3,9 @@
     import { useRouter } from 'vue-router'
     import { useAuth } from '@/composables/useAuth'
     import { useInstagramToken } from '@/hooks/useInstagramToken'
+    import { useRealtime } from '@/hooks/useRealtime'
+    import { useNotificationSound } from '@/composables/useNotificationSound'
+    import { useDesktopNotification } from '@/composables/useDesktopNotification'
 
     import Logo from '../../logo.vue'
     import Home from '../../icons/icon.home.vue'
@@ -47,13 +50,55 @@
      * Se vuelve a preguntar cada 10 minutos: el token puede caerse con el CRM
      * abierto todo el día.
      */
-    const { caido: instagramCaido, cargar: cargarTokenInstagram } = useInstagramToken()
+    const { caido: instagramCaido, fallando: instagramFallando, cargar: cargarTokenInstagram } = useInstagramToken()
 
     let intervaloToken: number | undefined
+
+    /*
+     * Avisos de "un cliente lleva rato sin respuesta" (crm:vigilar-conversaciones).
+     *
+     * Aquí y no en la bandeja: tienen que llegar en cualquier pantalla. Suenan,
+     * salen como aviso del sistema si la pestaña está escondida, y como tarjeta
+     * arriba a la derecha si está a la vista (arriba y no abajo para no tapar
+     * la barra de escritura del chat). Tocarla abre ese chat.
+     */
+    type AvisoEspera = {
+        conversation_id: number
+        contact_name: string
+        level: number
+        waiting_minutes: number
+    }
+
+    const avisos = ref<AvisoEspera[]>([])
+    const sonido = useNotificationSound()
+    const avisoEscritorio = useDesktopNotification()
+    const { escuchar } = useRealtime()
+
+    const textoEspera = (a: AvisoEspera): string => a.level >= 2
+        ? `Su ventana de 24 h se cierra en ${Math.max(1, Math.round((1440 - a.waiting_minutes) / 60))} h`
+        : `Lleva ${a.waiting_minutes} min sin respuesta`
+
+    const abrirChat = (id: number): void => {
+        avisos.value = avisos.value.filter((a) => a.conversation_id !== id)
+        router.push({ name: 'Messages Home', query: { chat: String(id) } })
+    }
+
+    const alEsperar = (aviso: AvisoEspera): void => {
+        sonido.reproducir()
+        avisoEscritorio.mostrar(aviso.conversation_id, aviso.contact_name, textoEspera(aviso), () => abrirChat(aviso.conversation_id))
+
+        // Uno por chat, el más reciente arriba, como mucho tres a la vista.
+        avisos.value = [aviso, ...avisos.value.filter((a) => a.conversation_id !== aviso.conversation_id)].slice(0, 3)
+        window.setTimeout(() => {
+            avisos.value = avisos.value.filter((a) => a !== aviso)
+        }, 60_000)
+    }
 
     onMounted(() => {
         cargarTokenInstagram()
         intervaloToken = window.setInterval(cargarTokenInstagram, 10 * 60 * 1000)
+
+        escuchar('alerts', { 'conversation.awaiting': (e: unknown) => alEsperar(e as AvisoEspera) })
     })
 
     onBeforeUnmount(() => window.clearInterval(intervaloToken))
@@ -101,14 +146,35 @@
         <!-- Bot de Instagram apagado (móvil). shrink-0: el <main> se encoge lo
              que mide esta franja y la bandeja sigue cabiendo entera. -->
         <button
-            v-if="instagramCaido"
+            v-if="instagramCaido || instagramFallando"
             @click="goTo('Instagram Automations')"
-            class="md:hidden shrink-0 z-40 w-full px-4 py-2 bg-red-600 text-white text-xs font-semibold text-left flex items-center gap-2 cursor-pointer"
+            class="md:hidden shrink-0 z-40 w-full px-4 py-2 text-xs font-semibold text-left flex items-center gap-2 cursor-pointer"
+            :class="instagramCaido ? 'bg-red-600 text-white' : 'bg-amber-400 text-amber-950'"
         >
             <span aria-hidden="true">⚠</span>
-            <span class="flex-1">El bot de Instagram está apagado: no sale ningún mensaje.</span>
-            <span class="underline shrink-0">Arreglar</span>
+            <span class="flex-1">
+                {{ instagramCaido ? 'El bot de Instagram está apagado: no sale ningún mensaje.' : 'El bot de Instagram está fallando: varios envíos no salieron.' }}
+            </span>
+            <span class="underline shrink-0">Revisar</span>
         </button>
+
+        <!-- Clientes esperando respuesta. fixed: no empuja nada del layout. -->
+        <div class="fixed top-4 right-4 z-[60] flex flex-col gap-2 w-[min(320px,calc(100vw-2rem))] pointer-events-none">
+            <button
+                v-for="a in avisos"
+                :key="a.conversation_id"
+                type="button"
+                @click="abrirChat(a.conversation_id)"
+                class="pointer-events-auto text-left px-4 py-3 rounded-xl shadow-lg border cursor-pointer transition-colors"
+                :class="a.level >= 2 ? 'bg-red-600 border-red-700 text-white hover:bg-red-700' : 'bg-surface border-primary/15 text-primary hover:bg-accent/30'"
+            >
+                <span class="block text-[10px] font-bold uppercase tracking-widest opacity-75">
+                    {{ a.level >= 2 ? 'Responde ya' : 'Sin respuesta' }}
+                </span>
+                <span class="block text-sm font-semibold truncate">{{ a.contact_name }}</span>
+                <span class="block text-xs opacity-80">{{ textoEspera(a) }} · Toca para abrir</span>
+            </button>
+        </div>
 
         <!-- Sidebar desktop -->
         <!-- `h-full overflow-y-auto` en vez de `h-screen sticky top-0`: el raiz
@@ -149,6 +215,17 @@
                 <span class="block text-xs font-bold">⚠ Instagram apagado</span>
                 <span class="block text-[10px] leading-snug opacity-90">
                     El bot no está enviando nada. Toca para arreglarlo.
+                </span>
+            </button>
+
+            <button
+                v-else-if="instagramFallando"
+                @click="goTo('Instagram Automations')"
+                class="mx-2 mb-6 px-3 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-amber-950 text-left shadow-md transition-colors cursor-pointer"
+            >
+                <span class="block text-xs font-bold">⚠ El bot está fallando</span>
+                <span class="block text-[10px] leading-snug opacity-90">
+                    Varios envíos no salieron en la última hora. Toca para revisar.
                 </span>
             </button>
 

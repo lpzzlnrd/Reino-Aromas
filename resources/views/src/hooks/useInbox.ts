@@ -48,6 +48,8 @@ export type ChatSummary = {
     /** Etiqueta del enum, no el status crudo: el backend ya traduce. */
     case_status: CaseStatus
     channel: Channel | null
+    /** Desde cuándo espera respuesta (último mensaje del cliente); null si no espera. */
+    awaiting_since: string | null
 }
 
 export type MessageSender = {
@@ -138,6 +140,8 @@ export type InboxFilters = {
     channel: Channel | ''
     case: CaseStatus | null
     mine: boolean
+    /** Solo las conversaciones cuyo último mensaje es del cliente. */
+    awaiting: boolean
 }
 
 const chats = ref<ChatSummary[]>([])
@@ -201,6 +205,7 @@ const filters = ref<InboxFilters>({
     channel: '',
     case: null,
     mine: false,
+    awaiting: false,
 })
 
 /**
@@ -240,7 +245,8 @@ export function useInbox() {
             filters.value.search !== '' ||
             filters.value.channel !== '' ||
             filters.value.case !== null ||
-            filters.value.mine,
+            filters.value.mine ||
+            filters.value.awaiting,
     )
 
     const loadChats = async () => {
@@ -260,6 +266,7 @@ export function useInbox() {
                         ? STATUS_POR_ETIQUETA[filters.value.case]
                         : undefined,
                     mine: filters.value.mine ? 1 : undefined,
+                    awaiting: filters.value.awaiting ? 1 : undefined,
                 },
             })
 
@@ -617,7 +624,7 @@ export function useInbox() {
     }
 
     const clearFilters = () => {
-        filters.value = { search: '', channel: '', case: null, mine: false }
+        filters.value = { search: '', channel: '', case: null, mine: false, awaiting: false }
     }
 
     /*
@@ -716,6 +723,12 @@ export function useInbox() {
         if (fila) {
             fila.last_message = message.body ?? ''
             fila.message_time = message.created_at
+
+            // Un mensaje del cliente lo pone a esperar (si no esperaba ya); uno
+            // nuestro, sea del CRM o desde el teléfono, lo saca de la espera.
+            fila.awaiting_since = message.direction === 'inbound'
+                ? (fila.awaiting_since ?? message.created_at)
+                : null
 
             // La lista va ordenada por actividad: el chat que acaba de recibir
             // sube al principio, como en cualquier bandeja.
